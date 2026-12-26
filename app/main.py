@@ -29,7 +29,7 @@ from app.logging_setup import request_id_var, setup_logging
 from app.metrics import HTTP_LATENCY, HTTP_REQUESTS
 from app.auth import LoginRequired, PermissionDenied
 from app.csrf import CsrfFailed, verify_csrf
-from app.routers import admin_audit, admin_users, auth, ops, pages
+from app.routers import admin_audit, admin_users, auth, customers, ops, pages
 from app.templating import templates
 
 logger = logging.getLogger("app.access")
@@ -166,4 +166,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages.router)
     app.include_router(admin_users.router)
     app.include_router(admin_audit.router)
+    app.include_router(customers.router)
     return app

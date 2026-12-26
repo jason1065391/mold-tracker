@@ -27,8 +27,8 @@
         <td style="white-space:nowrap;">{{ r.action }}</td>
         <td style="white-space:nowrap;">{{ r.target }}</td>
         <td style="font-size:12px;">
-          {% if r.before %}<div class="muted">前：{{ r.before | tojson }}</div>{% endif %}
-          {% if r.after %}<div>後：{{ r.after | tojson }}</div>{% endif %}
+          {% if r.before %}<div class="muted">前：{{ r.before }}</div>{% endif %}
+          {% if r.after %}<div>後：{{ r.after }}</div>{% endif %}
         </td>
         <td>{{ r.ip }}</td>
         <td style="font-size:12px;font-family:monospace;">{{ r.request_id[:12] }}</td>

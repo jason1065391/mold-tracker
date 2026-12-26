@@ -121,3 +121,33 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Customer(Base):
+    """客戶：跟我們下單、付錢的公司（≈ Laravel 的 App\\Models\\Customer）。
+
+    - 客戶代碼建立後不能改：專案、文件、口頭溝通都用代碼稱呼客戶，改了會對不起來
+    - 一個客戶只屬於一個品牌，所以品牌直接存文字欄位，不另開表
+    - 規則 R-07：不實際刪除，改成停用；聯絡人在 1c-2 另開 customer_contacts 表
+    """
+
+    __tablename__ = "customers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 例：C001。一律存大寫
+    code: Mapped[str] = mapped_column(String(20), unique=True)  # 限制名稱 uq_customers_code（見 migration）
+    name: Mapped[str] = mapped_column(String(100))
+    # 例：Alpha。可以空白（還不確定品牌的客戶）
+    brand: Mapped[str | None] = mapped_column(String(100))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    address: Mapped[str | None] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    def __repr__(self) -> str:
+        return f"<Customer id={self.id} code={self.code}>"

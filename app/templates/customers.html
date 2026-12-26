@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}客戶｜模具追蹤{% endblock %}
+{% block content %}
+{% set can_edit = can(current_user.role, Permission.EDIT_CUSTOMERS) %}
+<div class="card" style="margin-bottom:20px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <h1 style="margin:0;font-size:22px;">客戶</h1>
+    {% if can_edit %}<a class="btn" href="/customers/new">＋ 新增客戶</a>{% endif %}
+  </div>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="get" action="/customers" style="display:flex;gap:8px;align-items:end;max-width:460px;margin-bottom:16px;">
+    <div style="flex:1;"><label for="q">搜尋代碼、公司名稱、品牌</label><input id="q" name="q" value="{{ q }}"></div>
+    <button type="submit" style="margin:0;">搜尋</button>
+  </form>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>代碼</th><th>公司名稱</th><th>品牌</th><th>電話</th><th>狀態</th>{% if can_edit %}<th>操作</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for c in customers %}
+      <tr>
+        <td><a href="/customers/{{ c.id }}" style="color:var(--accent);">{{ c.code }}</a></td>
+        <td>{{ c.name }}</td>
+        <td>{{ c.brand or '—' }}</td>
+        <td>{{ c.phone or '—' }}</td>
+        <td>{% if c.is_active %}啟用{% else %}<span class="tag-off">停用</span>{% endif %}</td>
+        {% if can_edit %}
+        <td style="white-space:nowrap;">
+          <a href="/customers/{{ c.id }}" style="color:var(--accent);padding:4px 8px;">修改</a>
+          <form method="post" action="/customers/{{ c.id }}/active" style="display:inline;margin:0;">
+            {{ csrf_input(request) }}
+            <input type="hidden" name="active" value="{{ 'false' if c.is_active else 'true' }}">
+            <input type="hidden" name="back" value="list">
+            <button type="submit" class="link">{{ '停用' if c.is_active else '啟用' }}</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ 6 if can_edit else 5 }}" class="muted">{% if q %}找不到符合「{{ q }}」的客戶{% else %}還沒有客戶{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+{% endblock %}

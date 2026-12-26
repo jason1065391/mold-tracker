@@ -1,8 +1,11 @@
 {% extends "base.html" %}
 {% block title %}使用者管理｜模具追蹤{% endblock %}
 {% block content %}
-<div class="card" style="margin-bottom:20px;">
-  <h1 style="margin-top:0;font-size:22px;">使用者管理</h1>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+    <h1 style="margin:0;font-size:22px;">使用者管理</h1>
+    <a class="btn" href="/admin/users/new">＋ 新增使用者</a>
+  </div>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
   <table>
@@ -39,22 +42,4 @@
   </table>
 </div>
 
-<div class="card">
-  <h2 style="margin-top:0;font-size:18px;">新增使用者</h2>
-  <form method="post" action="/admin/users">
-    {{ csrf_input(request) }}
-    <div class="row">
-      <div><label for="email">Email</label><input id="email" name="email" type="email" value="{{ form.email or '' }}" required></div>
-      <div><label for="name">姓名</label><input id="name" name="name" value="{{ form.name or '' }}" required></div>
-      <div><label for="password">初始密碼（至少 8 字）</label><input id="password" name="password" type="password" autocomplete="new-password" required></div>
-      <div><label for="role">角色</label>
-        <select id="role" name="role" required>
-          <option value="">請選擇</option>
-          {% for r in roles %}<option value="{{ r.value }}" {% if form.role == r.value %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
-        </select>
-      </div>
-    </div>
-    <button type="submit">新增</button>
-  </form>
-</div>
 {% endblock %}

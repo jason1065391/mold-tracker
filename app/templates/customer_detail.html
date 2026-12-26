@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ c.code }} {{ c.name }}｜模具追蹤{% endblock %}
+{% block content %}
+{% set can_edit = can(current_user.role, Permission.EDIT_CUSTOMERS) %}
+{% set f = form or {"name": c.name, "brand": c.brand, "phone": c.phone, "address": c.address} %}
+<p><a href="/customers" style="color:var(--accent);">← 客戶列表</a></p>
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px;">{{ c.code }}　{{ c.name }}
+    {% if not c.is_active %}<span class="tag-off" style="font-size:14px;">（已停用）</span>{% endif %}</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+
+  {% if can_edit %}
+  <form method="post" action="/customers/{{ c.id }}">
+    {{ csrf_input(request) }}
+    <div class="row">
+      <div><label for="name">公司名稱</label><input id="name" name="name" value="{{ f.name or '' }}" required maxlength="100"></div>
+      <div><label for="brand">品牌</label><input id="brand" name="brand" value="{{ f.brand or '' }}" maxlength="100"></div>
+      <div><label for="phone">電話</label><input id="phone" name="phone" value="{{ f.phone or '' }}" maxlength="50"></div>
+    </div>
+    <label for="address">地址</label><input id="address" name="address" value="{{ f.address or '' }}" maxlength="255">
+    <button type="submit">儲存</button>
+  </form>
+  <form method="post" action="/customers/{{ c.id }}/active" style="margin-top:12px;">
+    {{ csrf_input(request) }}
+    <input type="hidden" name="active" value="{{ 'false' if c.is_active else 'true' }}">
+    <button type="submit" class="link">{{ '停用這個客戶' if c.is_active else '重新啟用這個客戶' }}</button>
+  </form>
+  {% else %}
+  <table>
+    <tbody>
+      <tr><th>品牌</th><td>{{ c.brand or '—' }}</td></tr>
+      <tr><th>電話</th><td>{{ c.phone or '—' }}</td></tr>
+      <tr><th>地址</th><td>{{ c.address or '—' }}</td></tr>
+      <tr><th>狀態</th><td>{{ '啟用' if c.is_active else '停用' }}</td></tr>
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

@@ -14,7 +14,8 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from app.logging_setup import request_id_var
-from app.models import AuditLog, User
+from app.db import Base
+from app.models import AuditLog, Customer, User
 
 # ---- 動作代碼（集中在這裡，之後查詢、做報表才不會拼錯）----
 LOGIN_SUCCESS = "login.success"
@@ -25,6 +26,10 @@ USER_DEACTIVATE = "user.deactivate"
 USER_ACTIVATE = "user.activate"
 SESSION_TIMEOUT = "session.timeout"
 USER_PASSWORD_RESET = "user.password_reset"
+CUSTOMER_CREATE = "customer.create"
+CUSTOMER_UPDATE = "customer.update"
+CUSTOMER_DEACTIVATE = "customer.deactivate"
+CUSTOMER_ACTIVATE = "customer.activate"
 
 ACTION_LABELS = {
     LOGIN_SUCCESS: "登入成功",
@@ -35,12 +40,30 @@ ACTION_LABELS = {
     USER_ACTIVATE: "啟用使用者",
     SESSION_TIMEOUT: "逾時登出",
     USER_PASSWORD_RESET: "重設密碼",
+    CUSTOMER_CREATE: "新增客戶",
+    CUSTOMER_UPDATE: "修改客戶",
+    CUSTOMER_DEACTIVATE: "停用客戶",
+    CUSTOMER_ACTIVATE: "啟用客戶",
 }
 
 
 def user_snapshot(user: User) -> dict[str, Any]:
     """使用者寫進稽核紀錄的欄位。刻意不包含 password_hash。"""
     return {"email": user.email, "name": user.name, "role": user.role, "is_active": user.is_active}
+
+
+def customer_snapshot(c: Customer) -> dict[str, Any]:
+    """客戶寫進稽核紀錄的欄位。"""
+    return {
+        "code": c.code, "name": c.name, "brand": c.brand,
+        "phone": c.phone, "address": c.address, "is_active": c.is_active,
+    }
+
+
+def changed_only(before: dict[str, Any], after: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """只留下有變的欄位，稽核紀錄一眼就看得出改了什麼。"""
+    keys = [k for k in after if before.get(k) != after[k]]
+    return {k: before.get(k) for k in keys}, {k: after[k] for k in keys}
 
 
 def client_ip(request: Request) -> str | None:
@@ -55,7 +78,7 @@ def record(
     action: str,
     *,
     actor: User | None = None,
-    target: User | None = None,
+    target: Base | None = None,  # 任何資料表的一筆資料，例如 User、Customer
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
 ) -> AuditLog:

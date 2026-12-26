@@ -203,3 +203,37 @@ def test_unknown_page_json_for_api(app_client):
     r = app_client.get("/no-such-page")
     assert r.status_code == 404
     assert r.json() == {"detail": "Not Found"}
+
+
+# ---------- 新增使用者改成獨立頁面 ----------
+
+def _admin(app_client, db):
+    from app.users import create_user
+    create_user(db, email="boss-admin@example.com", name="管理員", password="pass-word-1", role=Role.ADMIN)
+    db.commit()
+    app_client.post("/login", data={"email": "boss-admin@example.com", "password": "pass-word-1"})
+    return app_client
+
+
+def test_user_list_has_add_button_not_form(app_client, db):
+    html = _admin(app_client, db).get("/admin/users").text
+    assert 'href="/admin/users/new"' in html
+    assert 'method="post" action="/admin/users">' not in html
+
+
+def test_user_new_page(app_client, db):
+    r = _admin(app_client, db).get("/admin/users/new")
+    assert r.status_code == 200 and 'method="post" action="/admin/users">' in r.text
+
+
+def test_user_create_error_shows_new_page(app_client, db):
+    r = _admin(app_client, db).post("/admin/users", data={"email": "new@example.com", "name": "新人", "password": "short", "role": "pm"})
+    assert r.status_code == 400 and "新增使用者" in r.text and "new@example.com" in r.text
+
+
+def test_user_new_page_hidden_from_engineer(app_client, db):
+    from app.users import create_user
+    create_user(db, email="eng2@example.com", name="工程師", password="pass-word-1", role=Role.ENGINEER)
+    db.commit()
+    app_client.post("/login", data={"email": "eng2@example.com", "password": "pass-word-1"})
+    assert app_client.get("/admin/users/new", headers={"accept": "text/html"}).status_code == 404

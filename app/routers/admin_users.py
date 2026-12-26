@@ -21,18 +21,24 @@ admin_only = require_permission(Permission.MANAGE_USERS, hide=True)
 router = APIRouter(prefix="/admin/users", include_in_schema=False)
 
 
-def _render_list(request: Request, db: Session, admin: User, *, error=None, notice=None, form=None, status=200):
+def _render_list(request: Request, db: Session, admin: User, *, error=None, notice=None, status=200):
     return templates.TemplateResponse(
         request,
         "admin_users.html",
         {
             "current_user": admin,
             "users": list_users(db),
-            "roles": list(Role),
             "error": error,
             "notice": notice,
-            "form": form or {},
         },
+        status_code=status,
+    )
+
+
+def _render_new(request: Request, admin: User, *, error=None, form=None, status=200):
+    return templates.TemplateResponse(
+        request, "admin_user_new.html",
+        {"current_user": admin, "roles": list(Role), "error": error, "form": form or {}},
         status_code=status,
     )
 
@@ -40,6 +46,11 @@ def _render_list(request: Request, db: Session, admin: User, *, error=None, noti
 @router.get("")
 def user_list(request: Request, admin: User = Depends(admin_only), db: Session = Depends(get_db)):
     return _render_list(request, db, admin)
+
+
+@router.get("/new")
+def user_new(request: Request, admin: User = Depends(admin_only)):
+    return _render_new(request, admin)
 
 
 @router.post("")
@@ -56,12 +67,12 @@ def user_create(
     try:
         role_enum = Role(role)
     except ValueError:
-        return _render_list(request, db, admin, error="請選擇角色", form=form, status=400)
+        return _render_new(request, admin, error="請選擇角色", form=form, status=400)
     try:
         user = create_user(db, email=email, name=name, password=password, role=role_enum)
     except UserError as exc:
         db.rollback()
-        return _render_list(request, db, admin, error=str(exc), form=form, status=400)
+        return _render_new(request, admin, error=str(exc), form=form, status=400)
     audit.record(db, request, audit.USER_CREATE, actor=admin, target=user, after=audit.user_snapshot(user))
     db.commit()  # 新增使用者和稽核紀錄在同一個交易
     return RedirectResponse("/admin/users", status_code=303)
