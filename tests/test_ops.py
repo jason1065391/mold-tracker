@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app import __version__
 from app.config import Settings
 from app.main import create_app
+from tests.conftest import TEST_SECRET
 
 
 def test_healthz(client):
@@ -21,7 +22,8 @@ def test_readyz_ok_when_db_up(client):
 
 def test_readyz_503_and_healthz_200_when_db_down():
     # 指向一個不存在的資料夾 → 資料庫一定連不上
-    s = Settings(_env_file=None, database_url="sqlite:////nonexistent/dir/x.db", log_level="ERROR")
+    s = Settings(_env_file=None, database_url="sqlite:////nonexistent/dir/x.db", log_level="ERROR",
+                 secret_key=TEST_SECRET)
     with TestClient(create_app(s)) as c:
         r = c.get("/readyz")
         assert r.status_code == 503
@@ -59,3 +61,10 @@ def test_bad_request_id_replaced(client):
     # 含空白、換行等字元的不接受，避免被塞奇怪的東西進 log
     r = client.get("/healthz", headers={"X-Request-ID": "bad id; drop"})
     assert r.headers["X-Request-ID"] != "bad id; drop"
+
+
+def test_docs_uses_its_own_path_label(client):
+    # /docs 是 Starlette 一般路由，以前會被記成 unmatched
+    client.get("/docs")
+    body = client.get("/metrics").text
+    assert 'path="/docs",status="200"' in body

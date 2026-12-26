@@ -13,16 +13,21 @@ import logging
 import re
 import time
 import uuid
+from urllib.parse import quote
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.routing import Match
 
 from app import __version__
 from app.config import Settings
 from app.db import init_engine
 from app.logging_setup import request_id_var, setup_logging
 from app.metrics import HTTP_LATENCY, HTTP_REQUESTS
-from app.routers import ops
+from app.auth import LoginRequired
+from app.routers import auth, ops, pages
 
 logger = logging.getLogger("app.access")
 
@@ -40,13 +45,28 @@ def _route_path(request: Request) -> str:
 
     路由比對完成後，FastAPI 會把對到的路由放在 scope["route"]，
     所以這個函式要在 call_next() 之後呼叫；沒對到任何路由（404）就回 "unmatched"。
+
+    例外：/docs、/openapi.json 是 Starlette 的一般路由，不會寫入 scope["route"]，
+    所以再逐一比對最外層的路由補上（只比對最外層，不會碰到 _IncludedRouter 的問題）。
     """
     route = request.scope.get("route")
-    return getattr(route, "path", None) or "unmatched"
+    path = getattr(route, "path", None)
+    if path:
+        return path
+    for r in request.app.router.routes:
+        match, _ = r.matches(request.scope)
+        if match == Match.FULL and getattr(r, "path", None):
+            return r.path
+    return "unmatched"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
+    key = settings.secret_key.get_secret_value() if settings.secret_key else ""
+    if len(key) < 32 or key.startswith("change-me"):
+        # 沒有密鑰、太短、或還是範本的值，都無法安全地簽章 cookie。
+        # 寧可啟動失敗，也不要用弱密鑰上線
+        raise RuntimeError("請設定 SECRET_KEY（至少 32 字元），產生方式見 .env.example")
     setup_logging(settings.log_level)
     init_engine(settings.sqlalchemy_url())
 
@@ -85,5 +105,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                        request.method, request.url.path, status, elapsed * 1000)
             request_id_var.reset(token)
 
+    # session：存在加密簽章的 cookie 裡（≈ Laravel 的 cookie session driver）
+    # 中介層順序：後加的在外層，所以 session 包在 request_context 外面，
+    # 路由裡一定拿得到 request.session
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.secret_key.get_secret_value(),
+        session_cookie="mold_session",
+        max_age=settings.session_max_age,
+        same_site="lax",  # 別的網站發出的 POST 不會帶這個 cookie（擋掉大部分 CSRF）
+        https_only=settings.session_https_only,
+    )
+
+    @app.exception_handler(LoginRequired)
+    async def _login_required(request: Request, exc: LoginRequired):
+        # 沒登入 → 導向登入頁，登入後再回到原本要去的頁面
+        return RedirectResponse(f"/login?next={quote(exc.next_path)}", status_code=303)
+
     app.include_router(ops.router)
+    app.include_router(auth.router)
+    app.include_router(pages.router)
     return app

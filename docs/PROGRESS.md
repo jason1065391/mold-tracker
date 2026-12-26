@@ -24,7 +24,7 @@
 | 小步驟 | 內容 | 狀態 |
 |---|---|---|
 | **1a** | 專案骨架、連 PostgreSQL、Alembic、`/healthz` `/readyz` `/metrics`、request id | ✅ 完成：13 個測試通過（SQLite）、PostgreSQL 上實際驗證通過 |
-| **1b** | 使用者、登入登出、角色權限、稽核紀錄 | 🔄 進行中（1b-1 ✅） |
+| **1b** | 使用者、登入登出、角色權限、稽核紀錄 | 🔄 進行中（1b-1 ✅、1b-2 ✅） |
 | 1c | 客戶、模具專案 | ⏳ |
 | 1d | 任務（優先度、卡關原因、工程師只能改自己的任務） | ⏳ |
 | 1e | 鈴鐺通知、每日排程、email 逾期名單 | ⏳ |
@@ -131,6 +131,38 @@ mold-tracker/
 - ✅ 27 個測試通過（新增 14 個）；`alembic check` 確認模型與 migration 一致
 - ✅ PostgreSQL：`alembic current` = `642b87db8861 (head)`；建立管理員 id=1，密碼欄位是 `$argon2id$…`（97 字）
 
+#### 1b-2 登入、登出 ✅
+
+**做了什麼**
+- 登入頁 `GET/POST /login`、登出 `POST /logout`、需要登入的首頁 `/`（Jinja2 模板 `app/templates/`）
+- `app/auth.py`：`authenticate`、`login`、`logout`、`get_current_user`、`require_user`（沒登入 → 導向 `/login?next=原頁面`）
+- session 放在加密簽章的 cookie（Starlette `SessionMiddleware`），新設定 `SECRET_KEY`、`SESSION_HTTPS_ONLY`、`SESSION_MAX_AGE`（預設 8 小時）
+- 修好 `/docs`、`/openapi.json` 指標路徑被記成 `unmatched`
+
+**設計決定**
+
+| 決定 | 原因 |
+|---|---|
+| session 存在簽章 cookie，不建 sessions 表 | K8s 多副本不用共用 session；cookie 被改簽章就對不上。密鑰放環境變數（K8s Secret） |
+| session 只存使用者 id，每個請求回 DB 查帳號 | 帳號停用後下一個請求就失效 |
+| `SECRET_KEY` 沒設、少於 32 字、或還是範本值 → 網站拒絕啟動 | 寧可啟動失敗，也不要用弱密鑰上線。只在 `create_app` 檢查，跑 alembic 不需要它 |
+| 帳號不存在／密碼錯／已停用，都回「帳號或密碼錯誤」，且帳號不存在時也跑一次 Argon2 | 不讓人從訊息或回應時間猜出哪些 email 有註冊 |
+| cookie 設 `HttpOnly`、`SameSite=Lax` | JavaScript 讀不到（XSS 偷不走）；別的網站送來的 POST 不帶 cookie（擋大部分 CSRF） |
+| 登出用 POST | GET 的話別的網站放 `<img src="/logout">` 就能把人登出 |
+| `next` 只接受站內路徑 | 避免 `?next=https://假網站` 的開放式重導向 |
+| 登入成功先清空舊 session 再寫入 | 不沿用登入前的 session 內容 |
+| 查詢一律用 SQLAlchemy（參數化），不拼接 SQL | 防 SQL injection；有測試用 4 種注入字串嘗試登入 |
+
+**踩到的坑**
+- `/docs` 指標標籤是 `unmatched`：FastAPI 的 `APIRoute` 會寫入 `scope["route"]`，但 `/docs` 是 Starlette 一般 `Route`，不會寫。
+  改成拿不到時再比對最外層路由補上
+- 網站開著 `--reload` 時改了程式，又還沒設 `SECRET_KEY` → 自動重啟後啟動失敗。這是預期行為（啟動檢查有效）
+
+**驗收**
+- ✅ 50 個測試通過（新增 23 個，含 SQL injection、竄改 cookie、停用帳號被踢出、外部 next 被忽略）
+- ✅ 瀏覽器實測：沒登入導向登入頁、打錯密碼顯示錯誤、登入成功看到首頁、登出回登入頁
+- ✅ 指標看得到 `POST /login` 400（失敗）、303（成功）、`POST /logout` 303
+
 ---
 
 ## 3. 常用指令
@@ -148,5 +180,4 @@ sudo service postgresql start                   # WSL 重開後要手動啟動 P
 
 ## 4. 待處理
 
-1. `/docs`、`/openapi.json` 的指標路徑標籤是 `unmatched`（應該記成自己的路徑）。不影響功能，1b 時順便修
-2. httpx 淘汰警告：測試時 Starlette 提示 `httpx` 將淘汰，不影響功能，之後處理
+1. httpx 淘汰警告：測試時 Starlette 提示 `httpx` 將淘汰，不影響功能，之後處理

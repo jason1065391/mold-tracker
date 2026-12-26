@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}模具追蹤{% endblock %}</title>
+  <style>
+    /* 先用最簡單的樣式，畫面不是這個專案的重點 */
+    :root { --bg:#f4f5f7; --card:#fff; --fg:#1d2329; --muted:#5d6770; --line:#d9dde2; --accent:#1f5f8b; --err:#b3261e; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--fg); font-family: system-ui, "Microsoft JhengHei", sans-serif; }
+    header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+    header .brand { font-weight:700; }
+    main { max-width: 960px; margin: 32px auto; padding: 0 16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:24px; }
+    label { display:block; margin:12px 0 4px; font-size:14px; color:var(--muted); }
+    input { width:100%; padding:10px; border:1px solid var(--line); border-radius:6px; font-size:15px; }
+    button { margin-top:16px; padding:10px 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; font-size:15px; cursor:pointer; }
+    button.link { margin:0; background:none; color:var(--accent); padding:4px 8px; }
+    .error { color:var(--err); background:#fbeaea; padding:8px 12px; border-radius:6px; }
+    .muted { color:var(--muted); }
+  </style>
+</head>
+<body>
+  {% block header %}{% endblock %}
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

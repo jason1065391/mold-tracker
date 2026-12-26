@@ -10,11 +10,16 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 
+# 測試專用的假密鑰（32 字元以上）
+TEST_SECRET = "test-secret-key-for-pytest-only-0123456789"
+
 
 @pytest.fixture
 def settings() -> Settings:
     # _env_file=None：不讀你本機的 .env，測試結果才不會因人而異
-    return Settings(_env_file=None, database_url="sqlite://", log_level="WARNING")
+    return Settings(
+        _env_file=None, database_url="sqlite://", log_level="WARNING", secret_key=TEST_SECRET
+    )
 
 
 @pytest.fixture
@@ -48,3 +53,10 @@ def db(migrated_db_url):
     with SessionLocal() as session:
         yield session
 
+
+@pytest.fixture
+def app_client(migrated_db_url, db):
+    """連到「已建好資料表」資料庫的網站，給登入等需要資料表的測試用。"""
+    s = Settings(_env_file=None, database_url=migrated_db_url, log_level="WARNING", secret_key=TEST_SECRET)
+    with TestClient(create_app(s)) as c:
+        yield c

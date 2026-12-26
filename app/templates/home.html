@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block header %}
+<header>
+  <span class="brand">模具追蹤</span>
+  <form method="post" action="/logout" style="display:flex;align-items:center;gap:8px;">
+    <span class="muted">{{ user.name }}（{{ role_label }}）</span>
+    <button type="submit" class="link">登出</button>
+  </form>
+</header>
+{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px;">歡迎，{{ user.name }}</h1>
+  <p class="muted">登入成功。首頁（今天到期、已逾期、各階段專案數）會在 1c～1d 加上。</p>
+</div>
+{% endblock %}

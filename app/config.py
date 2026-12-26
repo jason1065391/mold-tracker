@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     # SecretStr：印出設定時顯示 **********，避免密碼跑進 log
     db_password: SecretStr | None = None
 
+    # 登入用：替 session cookie 簽章的密鑰。到 K8s 跟 DB_PASSWORD 一樣放 Secret。
+    # 這裡不設成必填，因為跑 alembic 不需要它；網站啟動時（create_app）才檢查
+    secret_key: SecretStr | None = None
+    # 正式環境（HTTPS）設成 true：cookie 只走 HTTPS，不會在明文連線被偷看
+    session_https_only: bool = False
+    # 登入後多久要重新登入（秒），預設 8 小時＝一個工作天
+    session_max_age: int = 8 * 60 * 60
+
     app_timezone: str = "Asia/Taipei"
     log_level: str = "INFO"
 
