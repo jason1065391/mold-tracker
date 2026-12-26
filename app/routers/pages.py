@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, Request
 
 from app.auth import require_user
-from app.models import Role, User
+from app.models import User
 from app.templating import templates
 
 router = APIRouter(include_in_schema=False)
@@ -11,6 +11,4 @@ router = APIRouter(include_in_schema=False)
 
 @router.get("/")
 def home(request: Request, user: User = Depends(require_user)):
-    return templates.TemplateResponse(
-        request, "home.html", {"user": user, "role_label": Role(user.role).label}
-    )
+    return templates.TemplateResponse(request, "home.html", {"current_user": user})

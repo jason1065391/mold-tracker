@@ -46,3 +46,20 @@ def create_user(db: Session, *, email: str, name: str, password: str, role: Role
     db.add(user)
     db.flush()  # 先送到資料庫拿到 id，但還沒 commit
     return user
+
+
+def list_users(db: Session) -> list[User]:
+    """全部使用者：啟用中的排前面，再依 id 排。"""
+    return list(db.scalars(select(User).order_by(User.is_active.desc(), User.id)))
+
+
+def set_active(db: Session, *, target: User, active: bool, actor: User) -> None:
+    """啟用／停用帳號（規則 R-07：不刪除，只停用）。呼叫的人要自己 commit。"""
+    if target.id == actor.id and not active:
+        # 防止管理員把自己停用，結果沒人能登入管理
+        raise UserError("不能停用自己的帳號")
+    target.is_active = active
+    if not active:
+        # 停用時讓他已經登入的 cookie 全部失效
+        # （get_current_user 本來就會擋停用帳號，這裡是多一層保險，重新啟用後舊 cookie 也不能用）
+        target.session_version += 1

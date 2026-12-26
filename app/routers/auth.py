@@ -18,7 +18,7 @@ router = APIRouter(include_in_schema=False)  # 網頁不放進 /docs 的 API 文
 @router.get("/login")
 def login_page(request: Request, next: str = "/", user: User | None = Depends(auth.get_current_user)):
     if user is not None:  # 已經登入就不用再看登入頁
-        return RedirectResponse(auth.safe_next_path(next), status_code=303)
+        return RedirectResponse(auth.next_path_for(user, next), status_code=303)
     return templates.TemplateResponse(request, "login.html", {"next": auth.safe_next_path(next)})
 
 
@@ -43,11 +43,16 @@ def login_submit(
     auth.login(request, user)
     logger.info("login ok user_id=%s", user.id)
     # 303：告訴瀏覽器「改用 GET 去下一頁」，重新整理時才不會再送一次表單
-    return RedirectResponse(auth.safe_next_path(next), status_code=303)
+    return RedirectResponse(auth.next_path_for(user, next), status_code=303)
 
 
 @router.post("/logout")
-def logout(request: Request):
+def logout(
+    request: Request,
+    user: User | None = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
     # 登出用 POST 不用 GET：GET 的話別的網站放一張 <img src="/logout"> 就能把人登出
-    auth.logout(request)
+    auth.logout(request, user)
+    db.commit()
     return RedirectResponse("/login", status_code=303)

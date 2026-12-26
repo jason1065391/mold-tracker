@@ -10,4 +10,11 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
+from app.models import Role
+from app.permissions import Permission, has_permission
+
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+# 模板裡可以直接用（≈ Blade 的 @can）：
+#   {% if can(current_user.role, Permission.MANAGE_USERS) %} … {% endif %}
+templates.env.globals.update(can=has_permission, Permission=Permission, Role=Role)

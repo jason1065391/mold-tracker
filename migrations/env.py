@@ -16,7 +16,9 @@ from app.db import Base, build_engine
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False：預設是 True，會把「已經建立的 logger」全部靜音。
+    # 在同一個程式裡跑 migration（例如測試）時，app.security 這類 logger 會被關掉、什麼都不記
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # autogenerate 會拿資料庫現況跟這裡比較，產生差異
 target_metadata = Base.metadata

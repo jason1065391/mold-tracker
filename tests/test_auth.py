@@ -150,3 +150,51 @@ def test_logout(app_client, pm):
 
 def test_logout_requires_post(app_client):
     assert app_client.get("/logout").status_code == 405
+
+
+# ---- 1b-3 修正：登出後按上一頁、舊 cookie ----
+
+def test_html_pages_not_cached(app_client, pm):
+    # 登出後按「上一頁」不會看到舊畫面
+    _login(app_client)
+    assert app_client.get("/").headers["cache-control"] == "no-store"
+    assert app_client.get("/login").headers["cache-control"] == "no-store"
+
+
+def test_old_cookie_rejected_after_logout(app_client, pm):
+    _login(app_client)
+    stolen = app_client.cookies.get("mold_session")  # 假設 cookie 被偷偷複製了一份
+    app_client.post("/logout")
+
+    app_client.cookies.set("mold_session", stolen)
+    r = app_client.get("/", follow_redirects=False)
+    assert r.status_code == 303  # 登出後舊 cookie 必須失效
+
+
+def test_logout_signs_out_all_devices(app_client, pm):
+    # 同一個帳號在兩台裝置登入，其中一台登出 → 另一台也失效
+    _login(app_client)
+    other_device = app_client.cookies.get("mold_session")
+    _login(app_client)  # 這台重新登入（拿到新 cookie）
+    app_client.post("/logout")
+    app_client.cookies.set("mold_session", other_device)
+    assert app_client.get("/", follow_redirects=False).status_code == 303
+
+
+def test_login_again_after_logout_works(app_client, pm):
+    _login(app_client)
+    app_client.post("/logout")
+    _login(app_client)
+    assert app_client.get("/").status_code == 200
+
+
+def test_reactivated_user_old_cookie_still_invalid(app_client, db, pm):
+    _login(app_client)
+    old = app_client.cookies.get("mold_session")
+    from app.users import set_active
+    admin = create_user(db, email="admin@example.com", name="Admin", password="pass-1234", role=Role.ADMIN)
+    set_active(db, target=pm, active=False, actor=admin)
+    set_active(db, target=pm, active=True, actor=admin)
+    db.commit()
+    app_client.cookies.set("mold_session", old)
+    assert app_client.get("/", follow_redirects=False).status_code == 303

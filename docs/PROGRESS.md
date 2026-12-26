@@ -24,7 +24,7 @@
 | 小步驟 | 內容 | 狀態 |
 |---|---|---|
 | **1a** | 專案骨架、連 PostgreSQL、Alembic、`/healthz` `/readyz` `/metrics`、request id | ✅ 完成：13 個測試通過（SQLite）、PostgreSQL 上實際驗證通過 |
-| **1b** | 使用者、登入登出、角色權限、稽核紀錄 | 🔄 進行中（1b-1 ✅、1b-2 ✅） |
+| **1b** | 使用者、登入登出、角色權限、稽核紀錄 | 🔄 進行中（1b-1 ✅、1b-2 ✅、1b-3 ✅） |
 | 1c | 客戶、模具專案 | ⏳ |
 | 1d | 任務（優先度、卡關原因、工程師只能改自己的任務） | ⏳ |
 | 1e | 鈴鐺通知、每日排程、email 逾期名單 | ⏳ |
@@ -163,6 +163,28 @@ mold-tracker/
 - ✅ 瀏覽器實測：沒登入導向登入頁、打錯密碼顯示錯誤、登入成功看到首頁、登出回登入頁
 - ✅ 指標看得到 `POST /login` 400（失敗）、303（成功）、`POST /logout` 303
 
+#### 1b-3 角色權限 ✅
+
+**做了什麼**
+- `app/permissions.py`：權限表（7 種權限 → 角色），測試逐格對照 ARCHITECTURE.md 第 3 節
+- `require_permission(perm, hide=False)`：權限不足寫安全 log（logger `app.security`，規則 R-04）並回 403；`hide=True` 回 404
+- 使用者管理 `/admin/users`（管理員限定）：列表、新增、停用／啟用（不能停用自己）
+- 使用者實測後回報的修正：
+  - 網頁加 `Cache-Control: no-store`
+  - users 新增 `session_version`（migration `2fd6b6ce31e9`）：登出／停用時 +1，舊 cookie 全部失效
+  - 管理頁對非管理員回「找不到頁面」(404)，與打錯網址完全相同；登入後 `next` 指向沒權限的頁面改回首頁
+  - 中文 404 頁（瀏覽器）／JSON（API）
+
+**踩到的坑**
+- Alembic `fileConfig()` 預設 `disable_existing_loggers=True`：同一個程式裡跑過 migration 後，`app.security` 被靜音、什麼都不記也不報錯。改成 `disable_existing_loggers=False`
+- cookie session 無法「作廢」：登出後拿舊 cookie 重送仍是登入狀態 → 加 `session_version`
+- 登出後按上一頁看到舊畫面（見待處理）
+
+**驗收**
+- ✅ 83 個測試通過；PostgreSQL 已升級到 `2fd6b6ce31e9`；登出確實讓 `session_version` +1
+- ✅ 瀏覽器（使用者實測）：工程師看不到使用者管理、手動輸入網址顯示「找不到頁面」、終端機有 `app.security` 安全 log、工程師停用後無法登入
+- ⏸ 登出後按上一頁的問題再測一次沒出現（擱置，見待處理）
+
 ---
 
 ## 3. 常用指令
@@ -180,4 +202,7 @@ sudo service postgresql start                   # WSL 重開後要手動啟動 P
 
 ## 4. 待處理
 
-1. httpx 淘汰警告：測試時 Starlette 提示 `httpx` 將淘汰，不影響功能，之後處理
+1. **（擱置）登出後按上一頁偶爾仍看到首頁**：2026-12-26 使用者再測一次沒有出現，先擱置。伺服器已回 `Cache-Control: no-store`、登出也讓舊 cookie 失效，推測是瀏覽器 bfcache 直接還原頁面（http://localhost 非 HTTPS 時更容易發生）。再出現時：
+   - 先確認：在還原的畫面按 F5 或點「使用者管理」，是否被導回登入頁、伺服器 `GET /` 200 次數沒增加
+   - 若是 bfcache：base.html 加 `pageshow` 事件，`event.persisted` 為 true 時 `location.reload()`
+2. httpx 淘汰警告：測試時 Starlette 提示 `httpx` 將淘汰，不影響功能，之後處理

@@ -8,7 +8,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, String, func, true
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -65,6 +65,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # 登入時把這個數字放進 cookie，每個請求比對。登出、停用時 +1，
+    # 舊 cookie 上的數字就對不上 → 全部失效（cookie session 本身沒辦法「作廢」，靠這個補）
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # 時間一律存含時區的 UTC，顯示時再轉成台灣時間
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

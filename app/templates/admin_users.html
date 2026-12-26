@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}使用者管理｜模具追蹤{% endblock %}
+{% block content %}
+<div class="card" style="margin-bottom:20px;">
+  <h1 style="margin-top:0;font-size:22px;">使用者管理</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <table>
+    <thead><tr><th>Email</th><th>姓名</th><th>角色</th><th>狀態</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td>{{ u.email }}</td>
+        <td>{{ u.name }}</td>
+        <td>{{ Role(u.role).label }}</td>
+        <td>{% if u.is_active %}啟用{% else %}<span class="tag-off">停用</span>{% endif %}</td>
+        <td>
+          {% if u.id != current_user.id %}
+          <form method="post" action="/admin/users/{{ u.id }}/active" style="margin:0;">
+            <input type="hidden" name="active" value="{{ 'false' if u.is_active else 'true' }}">
+            <button type="submit" class="link">{{ '停用' if u.is_active else '啟用' }}</button>
+          </form>
+          {% else %}<span class="muted">（自己）</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:18px;">新增使用者</h2>
+  <form method="post" action="/admin/users">
+    <div class="row">
+      <div><label for="email">Email</label><input id="email" name="email" type="email" value="{{ form.email or '' }}" required></div>
+      <div><label for="name">姓名</label><input id="name" name="name" value="{{ form.name or '' }}" required></div>
+      <div><label for="password">初始密碼（至少 8 字）</label><input id="password" name="password" type="password" autocomplete="new-password" required></div>
+      <div><label for="role">角色</label>
+        <select id="role" name="role" required>
+          <option value="">請選擇</option>
+          {% for r in roles %}<option value="{{ r.value }}" {% if form.role == r.value %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <button type="submit">新增</button>
+  </form>
+</div>
+{% endblock %}

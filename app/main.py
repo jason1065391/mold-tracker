@@ -17,7 +17,8 @@ from urllib.parse import quote
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Match
 
@@ -26,8 +27,9 @@ from app.config import Settings
 from app.db import init_engine
 from app.logging_setup import request_id_var, setup_logging
 from app.metrics import HTTP_LATENCY, HTTP_REQUESTS
-from app.auth import LoginRequired
-from app.routers import auth, ops, pages
+from app.auth import LoginRequired, PermissionDenied
+from app.routers import admin_users, auth, ops, pages
+from app.templating import templates
 
 logger = logging.getLogger("app.access")
 
@@ -92,6 +94,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response = await call_next(request)
             status = response.status_code
             response.headers["X-Request-ID"] = rid
+            if response.headers.get("content-type", "").startswith("text/html"):
+                # 網頁一律不讓瀏覽器存：登出後按「上一頁」才不會看到舊畫面
+                # （公用電腦上，下一個人按上一頁就能看到前一個人的資料）
+                response.headers["Cache-Control"] = "no-store"
             return response
         finally:
             elapsed = time.perf_counter() - start
@@ -122,7 +128,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 沒登入 → 導向登入頁，登入後再回到原本要去的頁面
         return RedirectResponse(f"/login?next={quote(exc.next_path)}", status_code=303)
 
+    def _not_found(request: Request):
+        """「找不到」的回應。打錯網址、和隱藏頁面被沒權限的人打開，都用這一個，
+        兩者看起來完全一樣，才不會洩漏「這個網址其實存在」。"""
+        if "text/html" in request.headers.get("accept", ""):
+            return templates.TemplateResponse(request, "not_found.html", {}, status_code=404)
+        return JSONResponse({"detail": "Not Found"}, status_code=404)  # API／curl 維持 JSON
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 404:
+            return _not_found(request)
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(PermissionDenied)
+    async def _permission_denied(request: Request, exc: PermissionDenied):
+        # 安全 log 在 require_permission 裡已經記了
+        if exc.hide:
+            return _not_found(request)  # 管理類頁面：假裝不存在
+        return templates.TemplateResponse(
+            request, "forbidden.html", {"current_user": exc.user}, status_code=403
+        )
+
     app.include_router(ops.router)
     app.include_router(auth.router)
     app.include_router(pages.router)
+    app.include_router(admin_users.router)
     return app
