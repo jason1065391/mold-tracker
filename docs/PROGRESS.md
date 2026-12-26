@@ -23,8 +23,8 @@
 
 | 小步驟 | 內容 | 狀態 |
 |---|---|---|
-| **1a** | 專案骨架、連 PostgreSQL、Alembic、`/healthz` `/readyz` `/metrics`、request id | ✅ 程式完成，13 個測試通過（SQLite）<br>⚠️ 還沒在 PostgreSQL 上實際跑過（見第 4 節） |
-| 1b | 使用者、登入登出、角色權限、稽核紀錄 | ⏳ 下一步 |
+| **1a** | 專案骨架、連 PostgreSQL、Alembic、`/healthz` `/readyz` `/metrics`、request id | ✅ 完成：13 個測試通過（SQLite）、PostgreSQL 上實際驗證通過 |
+| **1b** | 使用者、登入登出、角色權限、稽核紀錄 | 🔄 進行中（1b-1 ✅） |
 | 1c | 客戶、模具專案 | ⏳ |
 | 1d | 任務（優先度、卡關原因、工程師只能改自己的任務） | ⏳ |
 | 1e | 鈴鐺通知、每日排程、email 逾期名單 | ⏳ |
@@ -75,7 +75,7 @@ mold-tracker/
 │   ├── logging_setup.py         stdout、每行帶 request_id
 │   ├── metrics.py               mold_http_requests_total、..._duration_seconds、mold_app_info
 │   ├── deps.py                  get_settings
-│   ├── models.py                目前只有 Base（1b 起加資料表）
+│   ├── models.py                資料表模型（1a 只有 Base）
 │   ├── main.py                  create_app()、request id／指標／存取 log 中介層
 │   └── routers/ops.py           /healthz、/readyz、/metrics
 ├── tests/                       conftest、test_config、test_ops、test_migrations
@@ -85,13 +85,51 @@ mold-tracker/
 **踩到的坑**（之後寫故障紀錄可用）
 - 新版 FastAPI 把 include 進來的 router 包成 `_IncludedRouter`，原本「逐一比對 `app.router.routes`」取路由樣板的方法拿到 `unknown`。
   改成在 `call_next()` 之後讀 `request.scope["route"].path`。
+- 終端機出現 `Command 'uv' not found`，提示要裝 snap 版：其實 uv 已經裝在 `~/.local/bin`，是終端機在裝 uv 之前就開著、PATH 沒重新載入。
+  `source ~/.bashrc` 或開新終端機即可，**不要另外裝 snap 版**（會變成兩份 uv）。
+- 驗證「資料庫恢復」時看到 `up`，但其實資料庫又被停掉了：連續下了 stop → start → stop，看到的是中間那次的結果。
+  教訓：驗證時用 `pg_isready` 確認實際狀態，不要只憑印象。
 
 **驗收**
 - ✅ 13 個測試通過（SQLite）
-- ⏳ 在 PostgreSQL 上實際執行（見第 4 節）
+- ✅ PostgreSQL 上實際執行（2026-12-26）：
+  - `alembic upgrade head` 成功，`alembic current` 顯示 `1ceee1aae09d (head)`
+  - `/healthz` 200、`/readyz` 200（database up）、`/metrics` 有 `mold_` 指標、`/docs` 正常，回應都帶 `X-Request-ID`
+  - 停掉 PostgreSQL：`/readyz` 變 503（database down）、`/healthz` 仍 200；log 出現一行帶 request_id 的 WARNING，只寫錯誤類型、不洩漏連線資訊
+  - 啟動 PostgreSQL：**網站不重啟**，`/readyz` 自動恢復 200
 
-### 1b 使用者、登入、角色權限、稽核紀錄 ⏳
-（開始做時補上）
+### 1b 使用者、登入、角色權限、稽核紀錄 🔄
+
+拆成 4 個小步驟：1b-1 users 表＋密碼＋建管理員指令 → 1b-2 登入登出 → 1b-3 角色權限 → 1b-4 稽核紀錄＋登入指標
+
+#### 1b-1 users 表、密碼雜湊、建立管理員指令 ✅
+
+**做了什麼**
+- `users` 資料表（migration `642b87db8861`）與 `User` 模型、5 種角色 `Role`
+- 密碼雜湊 `app/security.py`（Argon2，套件 `pwdlib[argon2]`）
+- 建立使用者的檢查 `app/users.py`（email 轉小寫、不可重複、密碼至少 8 字）
+- 管理指令 `uv run python -m app.cli create-admin`
+
+**設計決定**
+
+| 決定 | 原因 |
+|---|---|
+| 密碼用 Argon2 雜湊 | 業界推薦；故意算得慢又吃記憶體，資料外洩也很難暴力破解；有加鹽，同密碼雜湊值不同 |
+| 角色用字串欄位＋CHECK 限制，不用 PostgreSQL ENUM | 之後加角色只要改限制；ENUM 型別修改很麻煩。繞過程式直接寫 DB 也會被擋 |
+| email 一律存小寫 | 避免 `A@x.com` 和 `a@x.com` 變成兩個帳號 |
+| 使用者不刪除，只停用（`is_active`） | 規則 R-07：舊任務、稽核紀錄才找得到是誰 |
+| 第一個管理員用指令建立，密碼用 `getpass` 輸入 | 系統一開始沒有帳號；密碼不顯示、不留在 shell 歷史 |
+| 建立使用者的邏輯放在 `app/users.py`，呼叫端自己 commit | 指令和之後的使用者管理頁共用；之後可以跟稽核紀錄放同一個交易 |
+| 測試用 Alembic 建表（`migrated_db_url` fixture），不用 `create_all` | 每次測試順便驗證 migration 本身 |
+| 預先準備 `dummy_verify()` | 1b-2 登入時，帳號不存在也跑一次比對，避免從回應快慢猜出哪些 email 有註冊 |
+
+**踩到的坑**
+- `alembic revision --autogenerate` 產生的預設值 `'true'`、`now()` 只適用 PostgreSQL，在 SQLite（測試）會出錯或存成文字。
+  改成 `sa.true()`、`sa.func.now()`，由 SQLAlchemy 依資料庫產生正確語法。教訓：autogenerate 產生後一定要打開檢查
+
+**驗收**
+- ✅ 27 個測試通過（新增 14 個）；`alembic check` 確認模型與 migration 一致
+- ✅ PostgreSQL：`alembic current` = `642b87db8861 (head)`；建立管理員 id=1，密碼欄位是 `$argon2id$…`（97 字）
 
 ---
 
@@ -110,9 +148,5 @@ sudo service postgresql start                   # WSL 重開後要手動啟動 P
 
 ## 4. 待處理
 
-1. **確認 1a 在 PostgreSQL 上能跑**
-   - `cp .env.example .env`，把 `DB_PASSWORD` 改成資料庫帳號的密碼
-   - `uv run alembic upgrade head` → `uv run alembic current` 應顯示 `1ceee1aae09d (head)`
-   - 啟動後開 http://localhost:8000/healthz、/readyz、/metrics、/docs
-   - 小實驗：`sudo service postgresql stop` → /readyz 變 503、/healthz 仍 200 → `start` 後不重啟網站也會恢復
+1. `/docs`、`/openapi.json` 的指標路徑標籤是 `unmatched`（應該記成自己的路徑）。不影響功能，1b 時順便修
 2. httpx 淘汰警告：測試時 Starlette 提示 `httpx` 將淘汰，不影響功能，之後處理

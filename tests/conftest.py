@@ -22,3 +22,29 @@ def client(settings):
     app = create_app(settings)
     with TestClient(app) as c:  # with：會觸發啟動 / 關閉流程（lifespan）
         yield c
+
+
+@pytest.fixture
+def migrated_db_url(tmp_path, monkeypatch) -> str:
+    """一個已經跑完所有 migration 的 SQLite 檔案資料庫。
+
+    用 Alembic 建表而不是 create_all：測試時順便確認 migration 本身是對的。
+    """
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'test.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    command.upgrade(Config("alembic.ini"), "head")
+    return url
+
+
+@pytest.fixture
+def db(migrated_db_url):
+    """給測試用的資料庫 session（≈ Laravel 測試的 RefreshDatabase）。"""
+    from app.db import SessionLocal, init_engine
+
+    init_engine(migrated_db_url)
+    with SessionLocal() as session:
+        yield session
+

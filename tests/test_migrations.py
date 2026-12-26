@@ -18,7 +18,9 @@ def test_upgrade_and_downgrade(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
 
     command.upgrade(_alembic_cfg(), "head")
-    assert "alembic_version" in inspect(create_engine(url)).get_table_names()
+    tables = inspect(create_engine(url)).get_table_names()
+    assert {"alembic_version", "users"} <= set(tables)
 
     command.downgrade(_alembic_cfg(), "base")
+    assert "users" not in inspect(create_engine(url)).get_table_names()
     command.upgrade(_alembic_cfg(), "head")  # 再升一次，確認可以重複執行
