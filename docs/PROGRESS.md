@@ -24,8 +24,8 @@
 | 小步驟 | 內容 | 狀態 |
 |---|---|---|
 | **1a** | 專案骨架、連 PostgreSQL、Alembic、`/healthz` `/readyz` `/metrics`、request id | ✅ 完成：13 個測試通過（SQLite）、PostgreSQL 上實際驗證通過 |
-| **1b** | 使用者、登入登出、角色權限、稽核紀錄 | 🔄 進行中（1b-1 ✅、1b-2 ✅、1b-3 ✅） |
-| 1c | 客戶、模具專案 | ⏳ |
+| 1b | 使用者、登入登出、角色權限、稽核紀錄 | ✅ 完成 |
+| **1c** | 客戶、模具專案 | ⏳ 下一步 |
 | 1d | 任務（優先度、卡關原因、工程師只能改自己的任務） | ⏳ |
 | 1e | 鈴鐺通知、每日排程、email 逾期名單 | ⏳ |
 | 1f | API＋token | ⏳ |
@@ -98,7 +98,7 @@ mold-tracker/
   - 停掉 PostgreSQL：`/readyz` 變 503（database down）、`/healthz` 仍 200；log 出現一行帶 request_id 的 WARNING，只寫錯誤類型、不洩漏連線資訊
   - 啟動 PostgreSQL：**網站不重啟**，`/readyz` 自動恢復 200
 
-### 1b 使用者、登入、角色權限、稽核紀錄 🔄
+### 1b 使用者、登入、角色權限、稽核紀錄 ✅
 
 拆成 4 個小步驟：1b-1 users 表＋密碼＋建管理員指令 → 1b-2 登入登出 → 1b-3 角色權限 → 1b-4 稽核紀錄＋登入指標
 
@@ -136,7 +136,7 @@ mold-tracker/
 **做了什麼**
 - 登入頁 `GET/POST /login`、登出 `POST /logout`、需要登入的首頁 `/`（Jinja2 模板 `app/templates/`）
 - `app/auth.py`：`authenticate`、`login`、`logout`、`get_current_user`、`require_user`（沒登入 → 導向 `/login?next=原頁面`）
-- session 放在加密簽章的 cookie（Starlette `SessionMiddleware`），新設定 `SECRET_KEY`、`SESSION_HTTPS_ONLY`、`SESSION_MAX_AGE`（預設 8 小時）
+- session 放在加密簽章的 cookie（Starlette `SessionMiddleware`），新設定 `SECRET_KEY`、`SESSION_HTTPS_ONLY`（1b-4 起改成閒置／最長時間兩個設定）
 - 修好 `/docs`、`/openapi.json` 指標路徑被記成 `unmatched`
 
 **設計決定**
@@ -184,6 +184,39 @@ mold-tracker/
 - ✅ 83 個測試通過；PostgreSQL 已升級到 `2fd6b6ce31e9`；登出確實讓 `session_version` +1
 - ✅ 瀏覽器（使用者實測）：工程師看不到使用者管理、手動輸入網址顯示「找不到頁面」、終端機有 `app.security` 安全 log、工程師停用後無法登入
 - ⏸ 登出後按上一頁的問題再測一次沒出現（擱置，見待處理）
+
+#### 1b-4 稽核紀錄、登入指標、自動登出、重設密碼 ✅
+
+**做了什麼**
+- `audit_logs` 表（migration `7f5818dbaa28`）＋ `app/audit.py` 的 `record()`；稽核紀錄頁 `/admin/audit-logs`（管理員限定、對其他人隱藏、可依動作篩選）
+- 記錄：登入成功／失敗（含真正原因 unknown_user／bad_password／inactive）、登出、逾時登出、新增使用者、停用／啟用、重設密碼
+- 指標 `mold_login_attempts_total{result=success|failure}`
+- 自動登出（使用者決定）：閒置 60 分鐘、最長 12 小時；`SESSION_IDLE_MINUTES`、`SESSION_ABSOLUTE_HOURS`
+- 管理員重設密碼：網頁（使用者管理每列）＋ 指令 `uv run python -m app.cli reset-password`（唯一管理員忘記密碼時用）
+
+**設計決定**
+
+| 決定 | 原因 |
+|---|---|
+| 稽核紀錄跟修改放同一個交易 | 不會「改成功但沒紀錄」或反過來，紀錄才可信 |
+| 稽核紀錄只能新增：沒有修改／刪除的網址（有測試） | 規則 R-05；之後可再加 PostgreSQL trigger 從資料庫層擋 UPDATE／DELETE |
+| 登入失敗的真正原因只寫進稽核紀錄，畫面一律「帳號或密碼錯誤」 | 管理員查得到原因，外人猜不出哪些帳號存在 |
+| 稽核紀錄不放密碼、雜湊值（有測試，連打錯的密碼都檢查） | 稽核紀錄本身外洩也不會洩漏密碼 |
+| 記錄 request_id、IP | 可以從稽核紀錄串回同一個請求的 log。到 K8s 要加 `--proxy-headers` 才拿得到真正 IP |
+| before／after 用 JSON（PostgreSQL 用 JSONB） | 不同對象欄位不同，不用每種都開欄位；JSONB 之後可以查詢 |
+| 指標只有 result 一個標籤，不放 email、原因 | 避免高基數；細節看稽核紀錄 |
+| 閒置／最長時間存在簽章 cookie、伺服器端比對；可用假時鐘測試 | 使用者改不了；不用真的等 60 分鐘測 |
+| 重設密碼同時 `session_version +1` | 密碼外洩時，偷到 cookie 的人也一起被踢出 |
+| 指令操作也寫稽核紀錄（IP 記 `cli`） | 不論從哪裡改，紀錄都完整 |
+
+**踩到的坑**
+- autogenerate 又把 `created_at` 預設值寫成 `now()`（同 1b-1），SQLite 不支援，改 `sa.func.now()`
+- 測試寫太嚴：檢查稽核紀錄不含 "password" 字樣，結果原因代碼 `bad_password` 被誤判。改成檢查真正的密碼和 `password_hash`
+- 網站重啟後 `mold_login_attempts_total` 歸零：counter 存在記憶體裡。第 5 步 Prometheus 用 `rate()`／`increase()` 會自動處理重啟歸零
+
+**驗收**
+- ✅ 118 個測試通過；`alembic check` 一致；PostgreSQL 升級到 `7f5818dbaa28`
+- ✅ 瀏覽器（使用者實測）：稽核紀錄頁顯示登入失敗原因、啟用前後狀態、重設密碼；工程師用新密碼登入成功；`/metrics` 有登入次數
 
 ---
 

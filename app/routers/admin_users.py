@@ -8,19 +8,20 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.auth import require_permission
+from app import audit
+from app.auth import SESSION_VERSION_KEY, require_permission
 from app.db import get_db
 from app.models import Role, User
 from app.permissions import Permission
 from app.templating import templates
-from app.users import UserError, create_user, list_users, set_active
+from app.users import UserError, create_user, list_users, reset_password, set_active
 
 # hide=True：非管理員看到的是「找不到頁面」，不會知道有使用者管理這個功能
 admin_only = require_permission(Permission.MANAGE_USERS, hide=True)
 router = APIRouter(prefix="/admin/users", include_in_schema=False)
 
 
-def _render_list(request: Request, db: Session, admin: User, *, error=None, form=None, status=200):
+def _render_list(request: Request, db: Session, admin: User, *, error=None, notice=None, form=None, status=200):
     return templates.TemplateResponse(
         request,
         "admin_users.html",
@@ -29,6 +30,7 @@ def _render_list(request: Request, db: Session, admin: User, *, error=None, form
             "users": list_users(db),
             "roles": list(Role),
             "error": error,
+            "notice": notice,
             "form": form or {},
         },
         status_code=status,
@@ -56,11 +58,12 @@ def user_create(
     except ValueError:
         return _render_list(request, db, admin, error="請選擇角色", form=form, status=400)
     try:
-        create_user(db, email=email, name=name, password=password, role=role_enum)
+        user = create_user(db, email=email, name=name, password=password, role=role_enum)
     except UserError as exc:
         db.rollback()
         return _render_list(request, db, admin, error=str(exc), form=form, status=400)
-    db.commit()
+    audit.record(db, request, audit.USER_CREATE, actor=admin, target=user, after=audit.user_snapshot(user))
+    db.commit()  # 新增使用者和稽核紀錄在同一個交易
     return RedirectResponse("/admin/users", status_code=303)
 
 
@@ -75,9 +78,38 @@ def user_set_active(
     target = db.get(User, user_id)
     if target is None:
         return _render_list(request, db, admin, error="找不到這個使用者", status=404)
+    before = audit.user_snapshot(target)
     try:
         set_active(db, target=target, active=active, actor=admin)
     except UserError as exc:
         return _render_list(request, db, admin, error=str(exc), status=400)
+    if before["is_active"] != target.is_active:  # 狀態真的有變才記
+        action = audit.USER_ACTIVATE if active else audit.USER_DEACTIVATE
+        audit.record(db, request, action, actor=admin, target=target,
+                     before=before, after=audit.user_snapshot(target))
     db.commit()
     return RedirectResponse("/admin/users", status_code=303)
+
+
+@router.post("/{user_id}/password")
+def user_reset_password(
+    request: Request,
+    user_id: int,
+    new_password: str = Form(""),
+    admin: User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if target is None:
+        return _render_list(request, db, admin, error="找不到這個使用者", status=404)
+    try:
+        reset_password(db, target=target, new_password=new_password)
+    except UserError as exc:
+        return _render_list(request, db, admin, error=str(exc), status=400)
+    # 稽核紀錄只記「誰幫誰重設了密碼」，絕不記密碼內容
+    audit.record(db, request, audit.USER_PASSWORD_RESET, actor=admin, target=target)
+    db.commit()
+    if target.id == admin.id:
+        # 管理員改自己的密碼：其他裝置登出，但目前這個瀏覽器保持登入
+        request.session[SESSION_VERSION_KEY] = target.session_version
+    return _render_list(request, db, admin, notice=f"已重設 {target.email} 的密碼，他所有已登入的裝置都已登出")

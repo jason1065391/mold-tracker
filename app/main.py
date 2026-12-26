@@ -28,7 +28,7 @@ from app.db import init_engine
 from app.logging_setup import request_id_var, setup_logging
 from app.metrics import HTTP_LATENCY, HTTP_REQUESTS
 from app.auth import LoginRequired, PermissionDenied
-from app.routers import admin_users, auth, ops, pages
+from app.routers import admin_audit, admin_users, auth, ops, pages
 from app.templating import templates
 
 logger = logging.getLogger("app.access")
@@ -118,7 +118,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         SessionMiddleware,
         secret_key=settings.secret_key.get_secret_value(),
         session_cookie="mold_session",
-        max_age=settings.session_max_age,
+        # cookie 本身的有效期＝最長登入時間；閒置／最長時間的檢查在 auth.get_current_user（伺服器端）
+        max_age=settings.session_absolute_hours * 60 * 60,
         same_site="lax",  # 別的網站發出的 POST 不會帶這個 cookie（擋掉大部分 CSRF）
         https_only=settings.session_https_only,
     )
@@ -154,4 +155,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(pages.router)
     app.include_router(admin_users.router)
+    app.include_router(admin_audit.router)
     return app

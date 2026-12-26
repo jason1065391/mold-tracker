@@ -24,3 +24,10 @@ HTTP_LATENCY = Histogram(
 # 在 Grafana 可以看到「哪個時間點換了版本」，部署後出問題時很好對照。
 APP_INFO = Gauge("mold_app_info", "系統版本資訊", ["version"])
 APP_INFO.labels(version=__version__).set(1)
+
+# 登入次數（result=success／failure）。
+# 第 5 步在 Grafana 做告警：失敗次數突然變多 → 可能有人在猜密碼
+LOGIN_ATTEMPTS = Counter("mold_login_attempts_total", "登入次數", ["result"])
+# 先把兩種標籤建出來：還沒有人登入失敗時也會顯示 0，Grafana 的 rate() 才算得出來
+LOGIN_ATTEMPTS.labels(result="success")
+LOGIN_ATTEMPTS.labels(result="failure")

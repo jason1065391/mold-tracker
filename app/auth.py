@@ -6,11 +6,14 @@
 """
 
 import logging
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.db import get_db
 from app.models import User
 from app.permissions import HIDDEN_PATH_PREFIXES, Permission, has_permission
@@ -19,6 +22,20 @@ from app.users import get_user_by_email
 
 SESSION_USER_KEY = "uid"
 SESSION_VERSION_KEY = "ver"
+SESSION_LOGIN_AT_KEY = "login_at"  # 登入時間（Unix 秒）
+SESSION_SEEN_KEY = "seen"  # 最後一次操作時間（Unix 秒）
+SESSION_FLASH_KEY = "flash"  # 被登出的原因，登入頁顯示一次後就清掉
+
+# 登入頁要顯示的訊息
+TIMEOUT_MESSAGES = {
+    "idle": "閒置過久，已自動登出，請重新登入",
+    "absolute": "登入時間已超過上限，請重新登入",
+}
+
+
+def _now() -> int:
+    """現在時間（Unix 秒）。獨立成函式，測試時可以換成假的時間。"""
+    return int(time.time())
 
 # 安全相關事件（權限不足等）用獨立的 logger，之後在 Loki / Grafana 可以單獨篩出來
 security_logger = logging.getLogger("app.security")
@@ -39,21 +56,28 @@ class LoginRequired(Exception):
         self.next_path = next_path
 
 
-def authenticate(db: Session, email: str, password: str) -> User | None:
-    """檢查帳號密碼（≈ Auth::attempt 的前半段）。成功回傳使用者，失敗回傳 None。
+@dataclass
+class LoginResult:
+    user: User | None  # 登入成功的使用者；失敗時是 None
+    reason: str | None = None  # 失敗原因：unknown_user／bad_password／inactive（只寫進稽核紀錄）
+    matched: User | None = None  # 有對到的帳號（帳號存在但密碼錯、或已停用時）
 
-    帳號不存在、密碼錯誤、帳號停用，一律回 None：
-    畫面上只說「帳號或密碼錯誤」，不讓人猜出哪些 email 有註冊。
+
+def authenticate(db: Session, email: str, password: str) -> LoginResult:
+    """檢查帳號密碼（≈ Auth::attempt 的前半段）。
+
+    帳號不存在、密碼錯誤、帳號停用，畫面上一律只說「帳號或密碼錯誤」，
+    不讓人猜出哪些 email 有註冊。真正的原因只寫進稽核紀錄給管理員看。
     """
     user = get_user_by_email(db, email)
     if user is None:
         dummy_verify()  # 讓回應時間跟「密碼錯誤」差不多
-        return None
+        return LoginResult(None, "unknown_user")
     if not verify_password(password, user.password_hash):
-        return None
+        return LoginResult(None, "bad_password", matched=user)
     if not user.is_active:
-        return None
-    return user
+        return LoginResult(None, "inactive", matched=user)
+    return LoginResult(user)
 
 
 def login(request: Request, user: User) -> None:
@@ -61,6 +85,9 @@ def login(request: Request, user: User) -> None:
     request.session.clear()
     request.session[SESSION_USER_KEY] = user.id
     request.session[SESSION_VERSION_KEY] = user.session_version
+    now = _now()
+    request.session[SESSION_LOGIN_AT_KEY] = now
+    request.session[SESSION_SEEN_KEY] = now
 
 
 def revoke_sessions(user: User) -> None:
@@ -89,7 +116,42 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User | 
         # 帳號不在、停用、或這個 cookie 已經被作廢（登出過）：當作沒登入
         request.session.clear()
         return None
+
+    reason = _timeout_reason(request)
+    if reason is not None:
+        # 逾時：記進稽核紀錄、清掉 session，登入頁再告訴使用者為什麼被登出
+        audit.record(db, request, audit.SESSION_TIMEOUT, actor=user, target=user, after={"reason": reason})
+        db.commit()
+        request.session.clear()
+        request.session[SESSION_FLASH_KEY] = reason
+        return None
+
+    request.session[SESSION_SEEN_KEY] = _now()  # 有操作就更新最後操作時間
     return user
+
+
+def _timeout_reason(request: Request) -> str | None:
+    """檢查閒置／最長登入時間，回傳 "idle"、"absolute" 或 None（沒逾時）。
+
+    時間記在簽章過的 cookie 裡、在伺服器端比對，使用者改不了，改電腦時間也沒用。
+    """
+    settings = request.app.state.settings
+    now = _now()
+    login_at = request.session.get(SESSION_LOGIN_AT_KEY)
+    seen = request.session.get(SESSION_SEEN_KEY)
+    if login_at is None or seen is None:
+        return "absolute"  # 加這個功能之前發出的舊 cookie：請他重新登入
+    if now - login_at > settings.session_absolute_hours * 3600:
+        return "absolute"
+    if now - seen > settings.session_idle_minutes * 60:
+        return "idle"
+    return None
+
+
+def pop_flash(request: Request) -> str | None:
+    """取出並清掉「被登出的原因」訊息（只顯示一次）。"""
+    reason = request.session.pop(SESSION_FLASH_KEY, None)
+    return TIMEOUT_MESSAGES.get(reason) if reason else None
 
 
 def require_user(request: Request, user: User | None = Depends(get_current_user)) -> User:

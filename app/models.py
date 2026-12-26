@@ -8,7 +8,12 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, func, true
+from typing import Any
+
+from sqlalchemy import (
+    JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, true,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -79,3 +84,40 @@ class User(Base):
     def __repr__(self) -> str:
         # 刻意不印 password_hash，避免它跑進 log
         return f"<User id={self.id} email={self.email} role={self.role}>"
+
+
+# PostgreSQL 用 JSONB（可以建索引、查詢 JSON 裡的欄位），SQLite（測試）用一般 JSON
+JsonType = JSON().with_variant(JSONB(), "postgresql")
+
+
+class AuditLog(Base):
+    """稽核紀錄（規則 R-05）：誰、什麼時候、對什麼、做了什麼、改之前／之後是什麼。
+
+    只新增、不修改、不刪除：程式裡只有 app/audit.py 的 record() 會寫入，沒有任何修改或刪除的功能。
+    """
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        # 常見查法：最近發生什麼事、某個人做了什麼、某筆資料被改過什麼
+        Index("ix_audit_logs_created_at", "created_at"),
+        Index("ix_audit_logs_actor_id", "actor_id"),
+        Index("ix_audit_logs_target", "target_type", "target_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 操作的人。登入失敗時還不知道是誰，所以可以是空的
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # 動作代碼，例如 login.success、user.create（列表見 app/audit.py）
+    action: Mapped[str] = mapped_column(String(50))
+    # 被操作的對象，例如 ("user", 5)
+    target_type: Mapped[str | None] = mapped_column(String(50))
+    target_id: Mapped[int | None] = mapped_column(Integer)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    # IPv6 最長 45 字
+    ip: Mapped[str | None] = mapped_column(String(45))
+    # 跟 log 的 request_id 一樣，可以從稽核紀錄找到同一個請求的所有 log
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

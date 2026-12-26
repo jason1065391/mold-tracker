@@ -27,8 +27,10 @@ class Settings(BaseSettings):
     secret_key: SecretStr | None = None
     # 正式環境（HTTPS）設成 true：cookie 只走 HTTPS，不會在明文連線被偷看
     session_https_only: bool = False
-    # 登入後多久要重新登入（秒），預設 8 小時＝一個工作天
-    session_max_age: int = 8 * 60 * 60
+    # 閒置多久自動登出（分鐘）：現場共用電腦，人走開後不能被別人接著用
+    session_idle_minutes: int = 60
+    # 最長登入多久就要重新登入（小時），不管有沒有在用；12 小時＝一個工作天含加班
+    session_absolute_hours: int = 12
 
     app_timezone: str = "Asia/Taipei"
     log_level: str = "INFO"

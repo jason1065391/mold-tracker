@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}稽核紀錄｜模具追蹤{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px;">稽核紀錄</h1>
+  <form method="get" action="/admin/audit-logs" style="display:flex;gap:8px;align-items:end;max-width:420px;margin-bottom:16px;">
+    <div style="flex:1;">
+      <label for="action">動作</label>
+      <select id="action" name="action">
+        <option value="">全部</option>
+        {% for code, label in actions.items() %}
+        <option value="{{ code }}" {% if selected == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" style="margin:0;">篩選</button>
+  </form>
+  <p class="muted" style="font-size:13px;">最新 {{ page_size }} 筆，時間為台灣時間。紀錄只能新增，不能修改或刪除。</p>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>對象</th><th>內容</th><th>IP</th><th>Request ID</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td style="white-space:nowrap;">{{ r.time }}</td>
+        <td>{{ r.actor }}</td>
+        <td style="white-space:nowrap;">{{ r.action }}</td>
+        <td style="white-space:nowrap;">{{ r.target }}</td>
+        <td style="font-size:12px;">
+          {% if r.before %}<div class="muted">前：{{ r.before | tojson }}</div>{% endif %}
+          {% if r.after %}<div>後：{{ r.after | tojson }}</div>{% endif %}
+        </td>
+        <td>{{ r.ip }}</td>
+        <td style="font-size:12px;font-family:monospace;">{{ r.request_id[:12] }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">還沒有紀錄</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

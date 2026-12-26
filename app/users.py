@@ -63,3 +63,15 @@ def set_active(db: Session, *, target: User, active: bool, actor: User) -> None:
         # 停用時讓他已經登入的 cookie 全部失效
         # （get_current_user 本來就會擋停用帳號，這裡是多一層保險，重新啟用後舊 cookie 也不能用）
         target.session_version += 1
+
+
+def reset_password(db: Session, *, target: User, new_password: str) -> None:
+    """管理員幫人設定新密碼。呼叫的人要自己 commit。
+
+    同時讓這個人所有已登入的 cookie 失效：
+    密碼外洩時，改完密碼，偷到 cookie 的人也一起被踢出去。
+    """
+    if len(new_password) < MIN_PASSWORD_LENGTH:
+        raise UserError(f"密碼至少要 {MIN_PASSWORD_LENGTH} 個字元")
+    target.password_hash = hash_password(new_password)
+    target.session_version += 1

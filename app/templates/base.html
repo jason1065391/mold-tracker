@@ -19,6 +19,7 @@
     button.link { margin:0; background:none; color:var(--accent); padding:4px 8px; }
     .error { color:var(--err); background:#fbeaea; padding:8px 12px; border-radius:6px; }
     .muted { color:var(--muted); }
+    .notice { color:#7a5a00; background:#fdf3d8; padding:8px 12px; border-radius:6px; }
     nav a { color:var(--accent); text-decoration:none; margin-right:16px; }
     table { width:100%; border-collapse:collapse; font-size:14px; }
     th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); }
@@ -35,7 +36,7 @@
     <nav>
       <span class="brand" style="margin-right:20px;">模具追蹤</span>
       <a href="/">首頁</a>
-      {% if can(current_user.role, Permission.MANAGE_USERS) %}<a href="/admin/users">使用者管理</a>{% endif %}
+      {% if can(current_user.role, Permission.MANAGE_USERS) %}<a href="/admin/users">使用者管理</a><a href="/admin/audit-logs">稽核紀錄</a>{% endif %}
     </nav>
     <form method="post" action="/logout" style="display:flex;align-items:center;gap:8px;">
       <span class="muted">{{ current_user.name }}（{{ Role(current_user.role).label }}）</span>
