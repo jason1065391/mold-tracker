@@ -124,11 +124,12 @@ class AuditLog(Base):
 
 
 class Customer(Base):
-    """客戶：跟我們下單、付錢的公司（≈ Laravel 的 App\\Models\\Customer）。
+    """客戶：以「品牌」來稱呼（≈ Laravel 的 App\\Models\\Customer）。
 
-    - 客戶代碼建立後不能改：專案、文件、口頭溝通都用代碼稱呼客戶，改了會對不起來
-    - 一個客戶只屬於一個品牌，所以品牌直接存文字欄位，不另開表
-    - 規則 R-07：不實際刪除，改成停用；聯絡人在 1c-2 另開 customer_contacts 表
+    - 使用者決定（1c 調整）：客戶就是品牌，不另外記公司名稱、電話、地址；
+      電話、地址記在每位聯繫人身上（寄樣品要寄給特定的人）
+    - 客戶代碼建立後不能改：專案、文件、溝通都用代碼稱呼客戶，改了會對不起來
+    - 規則 R-07：不實際刪除，改成停用
     """
 
     __tablename__ = "customers"
@@ -136,11 +137,8 @@ class Customer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # 例：C001。一律存大寫
     code: Mapped[str] = mapped_column(String(20), unique=True)  # 限制名稱 uq_customers_code（見 migration）
-    name: Mapped[str] = mapped_column(String(100))
-    # 例：Alpha。可以空白（還不確定品牌的客戶）
-    brand: Mapped[str | None] = mapped_column(String(100))
-    phone: Mapped[str | None] = mapped_column(String(50))
-    address: Mapped[str | None] = mapped_column(String(255))
+    # 例：Alpha。必填；不能跟其他客戶重複（大小寫視為相同，由 app/customers.py 檢查）
+    brand: Mapped[str] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -154,7 +152,7 @@ class Customer(Base):
 
 
 class JobTitle(enum.StrEnum):
-    """客戶聯絡人的職位（從清單選，不讓人自由打字，之後才能篩選，例如只找財務窗口寄請款）。"""
+    """客戶聯繫人的職位（從清單選，不讓人自由打字，之後才能篩選，例如只找財務窗口寄請款）。"""
 
     ENGINEER = "engineer"
     SALES = "sales"
@@ -179,9 +177,9 @@ _JOB_TITLE_LABELS = {
 
 
 class CustomerContact(Base):
-    """客戶聯絡人：一個客戶可以有很多個（≈ Eloquent 的 hasMany）。
+    """客戶聯繫人：一個客戶（品牌）可以有很多個，職位可以相同或不同（≈ Eloquent 的 hasMany）。
 
-    規則 R-07：聯絡人離職時停用，不刪除（舊的往來紀錄才找得到人）。
+    規則 R-07：聯繫人離職時停用，不刪除（舊的往來紀錄才找得到人）。
     """
 
     __tablename__ = "customer_contacts"
@@ -191,7 +189,7 @@ class CustomerContact(Base):
             "title IN ('engineer', 'sales', 'purchasing', 'manager', 'finance', 'other')",
             name="ck_customer_contacts_title",
         ),
-        # 最常見的查法：某個客戶的所有聯絡人
+        # 最常見的查法：某個客戶的所有聯繫人
         Index("ix_customer_contacts_customer_id", "customer_id"),
     )
 
@@ -201,6 +199,8 @@ class CustomerContact(Base):
     title: Mapped[str] = mapped_column(String(20))
     phone: Mapped[str | None] = mapped_column(String(50))
     email: Mapped[str | None] = mapped_column(String(255))
+    # 寄樣品用的地址
+    address: Mapped[str | None] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -212,5 +212,5 @@ class CustomerContact(Base):
     customer: Mapped[Customer] = relationship()
 
     def __repr__(self) -> str:
-        # 不印姓名、電話：聯絡人是個人資料，不要跑進 log
+        # 不印姓名、電話：聯繫人是個人資料，不要跑進 log
         return f"<CustomerContact id={self.id} customer_id={self.customer_id}>"

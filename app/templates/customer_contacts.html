@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ c.brand }} 聯繫人｜模具追蹤{% endblock %}
+{% block content %}
+{% set can_edit = can(current_user.role, Permission.EDIT_CUSTOMERS) %}
+<p><a href="/customers" style="color:var(--accent);">← 客戶列表</a></p>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+    <h1 style="margin:0;font-size:22px;">{{ c.code }}　{{ c.brand }}　聯繫人
+      {% if not c.is_active %}<span class="tag-off" style="font-size:14px;">（客戶已停用）</span>{% endif %}</h1>
+    {% if can_edit %}<a class="btn" href="/customers/{{ c.id }}/contacts/new">＋ 新增聯繫人</a>{% endif %}
+  </div>
+  <form method="get" action="/customers/{{ c.id }}/contacts" style="display:flex;gap:8px;align-items:end;max-width:320px;margin-bottom:12px;">
+    <div style="flex:1;"><label for="title_filter">依職位篩選</label>
+      <select id="title_filter" name="title">
+        <option value="">全部</option>
+        {% for t in titles %}<option value="{{ t.value }}" {% if title_filter == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" style="margin:0;">篩選</button>
+  </form>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>姓名</th><th>職位</th><th>電話</th><th>Email</th><th>地址（寄樣品）</th><th>狀態</th>{% if can_edit %}<th>操作</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for ct in contacts %}
+      <tr>
+        <td>{{ ct.name }}</td>
+        <td>{{ JobTitle(ct.title).label }}</td>
+        <td>{{ ct.phone or '—' }}</td>
+        <td>{{ ct.email or '—' }}</td>
+        <td>{{ ct.address or '—' }}</td>
+        <td>{% if ct.is_active %}在職{% else %}<span class="tag-off">停用</span>{% endif %}</td>
+        {% if can_edit %}
+        <td style="white-space:nowrap;">
+          <a href="/customers/{{ c.id }}/contacts/{{ ct.id }}" style="color:var(--accent);padding:4px 8px;">修改</a>
+          <form method="post" action="/customers/{{ c.id }}/contacts/{{ ct.id }}/active" style="display:inline;margin:0;">
+            {{ csrf_input(request) }}
+            <input type="hidden" name="active" value="{{ 'false' if ct.is_active else 'true' }}">
+            <button type="submit" class="link">{{ '停用' if ct.is_active else '啟用' }}</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ 7 if can_edit else 6 }}" class="muted">{% if title_filter %}沒有這個職位的聯繫人{% else %}還沒有聯繫人{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
