@@ -75,3 +75,29 @@ def reset_password(db: Session, *, target: User, new_password: str) -> None:
         raise UserError(f"密碼至少要 {MIN_PASSWORD_LENGTH} 個字元")
     target.password_hash = hash_password(new_password)
     target.session_version += 1
+
+
+def update_user(db: Session, *, target: User, email: str, name: str, role: Role, actor: User) -> None:
+    """修改姓名、email、角色。呼叫的人要自己 commit。
+
+    - 不能改自己的角色：避免管理員把自己降級，結果沒人能管理（跟不能停用自己一樣）
+    - 角色改了不用重新登入：權限每個請求都從資料庫讀，下一個動作就生效
+    - 已經是專案 PM 的人改成別的角色，舊專案照樣保留，新專案就不能再選他
+    """
+    email = normalize_email(email)
+    name = name.strip()
+    if "@" not in email:
+        raise UserError("email 格式不正確")
+    if not name:
+        raise UserError("姓名不能空白")
+    if len(name) > 100:
+        raise UserError("姓名最多 100 個字")
+    role_value = Role(role).value
+    if target.id == actor.id and role_value != target.role:
+        raise UserError("不能改自己的角色")
+    other = get_user_by_email(db, email)
+    if other is not None and other.id != target.id:
+        raise UserError(f"{email} 已經有帳號了")
+    target.email = email
+    target.name = name
+    target.role = role_value

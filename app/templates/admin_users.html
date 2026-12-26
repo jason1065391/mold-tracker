@@ -27,14 +27,15 @@
             </form>
           </details>
         </td>
-        <td>
+        <td style="white-space:nowrap;">
+          <a href="/admin/users/{{ u.id }}/edit" style="color:var(--accent);padding:4px 8px;">修改</a>
           {% if u.id != current_user.id %}
-          <form method="post" action="/admin/users/{{ u.id }}/active" style="margin:0;">
+          <form method="post" action="/admin/users/{{ u.id }}/active" style="display:inline;margin:0;">
             {{ csrf_input(request) }}
             <input type="hidden" name="active" value="{{ 'false' if u.is_active else 'true' }}">
             <button type="submit" class="link">{{ '停用' if u.is_active else '啟用' }}</button>
           </form>
-          {% else %}<span class="muted">（自己）</span>{% endif %}
+          {% else %}<span class="muted" style="padding:4px 8px;">（自己）</span>{% endif %}
         </td>
       </tr>
     {% endfor %}

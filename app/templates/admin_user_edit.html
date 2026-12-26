@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}修改使用者｜模具追蹤{% endblock %}
+{% block content %}
+{% set is_self = target.id == current_user.id %}
+<p><a href="/admin/users" style="color:var(--accent);">← 使用者管理</a></p>
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px;">修改使用者</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/admin/users/{{ target.id }}">
+    {{ csrf_input(request) }}
+    <div class="row">
+      <div><label for="email">Email</label><input id="email" name="email" type="email" value="{{ form.email or '' }}" required autofocus></div>
+      <div><label for="name">姓名</label><input id="name" name="name" value="{{ form.name or '' }}" required maxlength="100"></div>
+      <div><label for="role">角色{% if is_self %}（不能改自己的角色）{% endif %}</label>
+        {% if is_self %}
+          {# disabled 的欄位不會送出，所以另外用隱藏欄位送原本的角色；伺服器也會再擋一次 #}
+          <select id="role" disabled><option>{{ Role(target.role).label }}</option></select>
+          <input type="hidden" name="role" value="{{ target.role }}">
+        {% else %}
+        <select id="role" name="role" required>
+          {% for r in roles %}<option value="{{ r.value }}" {% if form.role == r.value %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+        </select>
+        {% endif %}
+      </div>
+    </div>
+    <p class="muted" style="font-size:13px;">改角色後，這個人的權限在他下一個動作就會改變，不用重新登入。密碼請用列表上的「重設密碼」。</p>
+    <div style="display:flex;gap:12px;align-items:center;">
+      <button type="submit">儲存</button>
+      <a href="/admin/users" style="color:var(--muted);margin-top:16px;">取消</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -26,6 +26,7 @@ USER_DEACTIVATE = "user.deactivate"
 USER_ACTIVATE = "user.activate"
 SESSION_TIMEOUT = "session.timeout"
 USER_PASSWORD_RESET = "user.password_reset"
+USER_UPDATE = "user.update"
 CUSTOMER_CREATE = "customer.create"
 CUSTOMER_UPDATE = "customer.update"
 CUSTOMER_DEACTIVATE = "customer.deactivate"
@@ -46,6 +47,7 @@ ACTION_LABELS = {
     USER_ACTIVATE: "啟用使用者",
     SESSION_TIMEOUT: "逾時登出",
     USER_PASSWORD_RESET: "重設密碼",
+    USER_UPDATE: "修改使用者",
     CUSTOMER_CREATE: "新增客戶",
     CUSTOMER_UPDATE: "修改客戶",
     CUSTOMER_DEACTIVATE: "停用客戶",

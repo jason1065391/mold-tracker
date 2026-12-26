@@ -14,7 +14,7 @@ from app.db import get_db
 from app.models import Role, User
 from app.permissions import Permission
 from app.templating import templates
-from app.users import UserError, create_user, list_users, reset_password, set_active
+from app.users import UserError, create_user, list_users, reset_password, set_active, update_user
 
 # hide=True：非管理員看到的是「找不到頁面」，不會知道有使用者管理這個功能
 admin_only = require_permission(Permission.MANAGE_USERS, hide=True)
@@ -124,3 +124,49 @@ def user_reset_password(
         # 管理員改自己的密碼：其他裝置登出，但目前這個瀏覽器保持登入
         request.session[SESSION_VERSION_KEY] = target.session_version
     return _render_list(request, db, admin, notice=f"已重設 {target.email} 的密碼，他所有已登入的裝置都已登出")
+
+
+def _render_edit(request: Request, admin: User, target: User, *, error=None, form=None, status=200):
+    form = form or {"email": target.email, "name": target.name, "role": target.role}
+    return templates.TemplateResponse(
+        request, "admin_user_edit.html",
+        {"current_user": admin, "target": target, "roles": list(Role), "error": error, "form": form},
+        status_code=status,
+    )
+
+
+@router.get("/{user_id}/edit")
+def user_edit(request: Request, user_id: int, admin: User = Depends(admin_only), db: Session = Depends(get_db)):
+    target = db.get(User, user_id)
+    if target is None:
+        return _render_list(request, db, admin, error="找不到這個使用者", status=404)
+    return _render_edit(request, admin, target)
+
+
+@router.post("/{user_id}")
+def user_update(
+    request: Request,
+    user_id: int,
+    email: str = Form(""),
+    name: str = Form(""),
+    role: str = Form(""),
+    admin: User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if target is None:
+        return _render_list(request, db, admin, error="找不到這個使用者", status=404)
+    form = {"email": email, "name": name, "role": role}
+    before = audit.user_snapshot(target)
+    try:
+        update_user(db, target=target, email=email, name=name, role=Role(role), actor=admin)
+    except ValueError as exc:  # UserError，或 Role() 不認得的角色
+        db.rollback()
+        db.refresh(target)
+        msg = str(exc) if isinstance(exc, UserError) else "請選擇角色"
+        return _render_edit(request, admin, target, error=msg, form=form, status=400)
+    old, new = audit.changed_only(before, audit.user_snapshot(target))
+    if new:
+        audit.record(db, request, audit.USER_UPDATE, actor=admin, target=target, before=old, after=new)
+    db.commit()
+    return RedirectResponse("/admin/users", status_code=303)
