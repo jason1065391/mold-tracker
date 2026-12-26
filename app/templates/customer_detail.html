@@ -37,4 +37,48 @@
   </table>
   {% endif %}
 </div>
+
+<div class="card" style="margin-top:20px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+    <h2 style="margin:0;font-size:18px;">聯絡人</h2>
+    {% if can_edit %}<a class="btn" href="/customers/{{ c.id }}/contacts/new">＋ 新增聯絡人</a>{% endif %}
+  </div>
+  <form method="get" action="/customers/{{ c.id }}" style="display:flex;gap:8px;align-items:end;max-width:320px;margin-bottom:12px;">
+    <div style="flex:1;"><label for="title_filter">依職位篩選</label>
+      <select id="title_filter" name="title">
+        <option value="">全部</option>
+        {% for t in titles %}<option value="{{ t.value }}" {% if title_filter == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" style="margin:0;">篩選</button>
+  </form>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>姓名</th><th>職位</th><th>電話</th><th>Email</th><th>狀態</th>{% if can_edit %}<th>操作</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for ct in contacts %}
+      <tr>
+        <td>{{ ct.name }}</td>
+        <td>{{ JobTitle(ct.title).label }}</td>
+        <td>{{ ct.phone or '—' }}</td>
+        <td>{{ ct.email or '—' }}</td>
+        <td>{% if ct.is_active %}在職{% else %}<span class="tag-off">停用</span>{% endif %}</td>
+        {% if can_edit %}
+        <td style="white-space:nowrap;">
+          <a href="/customers/{{ c.id }}/contacts/{{ ct.id }}" style="color:var(--accent);padding:4px 8px;">修改</a>
+          <form method="post" action="/customers/{{ c.id }}/contacts/{{ ct.id }}/active" style="display:inline;margin:0;">
+            {{ csrf_input(request) }}
+            <input type="hidden" name="active" value="{{ 'false' if ct.is_active else 'true' }}">
+            <button type="submit" class="link">{{ '停用' if ct.is_active else '啟用' }}</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ 6 if can_edit else 5 }}" class="muted">{% if title_filter %}沒有這個職位的聯絡人{% else %}還沒有聯絡人{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
 {% endblock %}

@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 from app import audit
 from app.auth import require_permission
 from app.customers import (
-    CustomerError, create_customer, list_customers, set_customer_active, update_customer,
+    CustomerError, create_contact, create_customer, list_contacts, list_customers,
+    set_contact_active, set_customer_active, update_contact, update_customer,
 )
 from app.db import get_db
-from app.models import Customer, User
+from app.models import Customer, CustomerContact, JobTitle, User
 from app.permissions import Permission
 from app.templating import templates
 
@@ -41,10 +42,11 @@ def _render_new(request, user, *, error=None, form=None, status=200):
     )
 
 
-def _render_detail(request, user, c: Customer, *, error=None, notice=None, form=None, status=200):
+def _render_detail(request, db, user, c: Customer, *, title="", error=None, notice=None, form=None, status=200):
     return templates.TemplateResponse(
         request, "customer_detail.html",
-        {"current_user": user, "c": c, "error": error, "notice": notice, "form": form},
+        {"current_user": user, "c": c, "error": error, "notice": notice, "form": form,
+         "contacts": list_contacts(db, c, title=title), "title_filter": title, "titles": list(JobTitle)},
         status_code=status,
     )
 
@@ -86,8 +88,11 @@ def customer_create(
 
 
 @router.get("/{customer_id}")
-def customer_detail(request: Request, customer_id: int, user: User = Depends(viewer), db: Session = Depends(get_db)):
-    return _render_detail(request, user, _get_or_404(db, customer_id))
+def customer_detail(
+    request: Request, customer_id: int, title: str = "",
+    user: User = Depends(viewer), db: Session = Depends(get_db),
+):
+    return _render_detail(request, db, user, _get_or_404(db, customer_id), title=title)
 
 
 @router.post("/{customer_id}")
@@ -104,12 +109,12 @@ def customer_update(
         db.rollback()
         db.refresh(c)
         form = {"name": name, "brand": brand, "phone": phone, "address": address}
-        return _render_detail(request, user, c, error=str(exc), form=form, status=400)
+        return _render_detail(request, db, user, c, error=str(exc), form=form, status=400)
     old, new = audit.changed_only(before, audit.customer_snapshot(c))
     if new:  # 真的有改才記，按了「儲存」但沒改任何東西就不記
         audit.record(db, request, audit.CUSTOMER_UPDATE, actor=user, target=c, before=old, after=new)
     db.commit()
-    return _render_detail(request, user, c, notice="已儲存" if new else "沒有修改任何欄位")
+    return _render_detail(request, db, user, c, notice="已儲存" if new else "沒有修改任何欄位")
 
 
 @router.post("/{customer_id}/active")
@@ -126,3 +131,95 @@ def customer_set_active(
         db.commit()
     # 從列表按的就回列表。只認固定值 "list"，不接受任意網址（避免被拿來導到別的網站）
     return RedirectResponse("/customers" if back == "list" else f"/customers/{c.id}", status_code=303)
+
+
+# ---------- 聯絡人（1c-2）：網址都在客戶底下 /customers/{id}/contacts/... ----------
+
+def _get_contact_or_404(db: Session, customer: Customer, contact_id: int) -> CustomerContact:
+    ct = db.get(CustomerContact, contact_id)
+    # 一定要檢查「這個聯絡人真的屬於這個客戶」：
+    # 不然改網址 /customers/1/contacts/99 就能動到別家客戶的聯絡人（IDOR 漏洞）
+    if ct is None or ct.customer_id != customer.id:
+        raise HTTPException(status_code=404)
+    return ct
+
+
+def _render_contact_form(request, user, c: Customer, *, ct=None, error=None, form=None, status=200):
+    if form is None:
+        form = ({"name": ct.name, "title": ct.title, "phone": ct.phone, "email": ct.email} if ct else {})
+    return templates.TemplateResponse(
+        request, "contact_form.html",
+        {"current_user": user, "c": c, "ct": ct, "error": error, "form": form, "titles": list(JobTitle)},
+        status_code=status,
+    )
+
+
+@router.get("/{customer_id}/contacts/new")
+def contact_new(request: Request, customer_id: int, user: User = Depends(editor), db: Session = Depends(get_db)):
+    return _render_contact_form(request, user, _get_or_404(db, customer_id))
+
+
+@router.post("/{customer_id}/contacts")
+def contact_create(
+    request: Request, customer_id: int,
+    name: str = Form(""), title: str = Form(""), phone: str = Form(""), email: str = Form(""),
+    user: User = Depends(editor), db: Session = Depends(get_db),
+):
+    c = _get_or_404(db, customer_id)
+    form = {"name": name, "title": title, "phone": phone, "email": email}
+    try:
+        ct = create_contact(db, c, name=name, title=title, phone=phone, email=email)
+    except CustomerError as exc:
+        db.rollback()
+        return _render_contact_form(request, user, c, error=str(exc), form=form, status=400)
+    audit.record(db, request, audit.CONTACT_CREATE, actor=user, target=ct, after=audit.contact_snapshot(ct))
+    db.commit()
+    return RedirectResponse(f"/customers/{c.id}", status_code=303)
+
+
+@router.get("/{customer_id}/contacts/{contact_id}")
+def contact_edit(
+    request: Request, customer_id: int, contact_id: int,
+    user: User = Depends(editor), db: Session = Depends(get_db),
+):
+    c = _get_or_404(db, customer_id)
+    return _render_contact_form(request, user, c, ct=_get_contact_or_404(db, c, contact_id))
+
+
+@router.post("/{customer_id}/contacts/{contact_id}")
+def contact_update(
+    request: Request, customer_id: int, contact_id: int,
+    name: str = Form(""), title: str = Form(""), phone: str = Form(""), email: str = Form(""),
+    user: User = Depends(editor), db: Session = Depends(get_db),
+):
+    c = _get_or_404(db, customer_id)
+    ct = _get_contact_or_404(db, c, contact_id)
+    before = audit.contact_snapshot(ct)
+    try:
+        update_contact(db, ct, name=name, title=title, phone=phone, email=email)
+    except CustomerError as exc:
+        db.rollback()
+        db.refresh(ct)
+        form = {"name": name, "title": title, "phone": phone, "email": email}
+        return _render_contact_form(request, user, c, ct=ct, error=str(exc), form=form, status=400)
+    old, new = audit.changed_only(before, audit.contact_snapshot(ct))
+    if new:
+        audit.record(db, request, audit.CONTACT_UPDATE, actor=user, target=ct, before=old, after=new)
+    db.commit()
+    return RedirectResponse(f"/customers/{c.id}", status_code=303)
+
+
+@router.post("/{customer_id}/contacts/{contact_id}/active")
+def contact_set_active(
+    request: Request, customer_id: int, contact_id: int, active: bool = Form(...),
+    user: User = Depends(editor), db: Session = Depends(get_db),
+):
+    c = _get_or_404(db, customer_id)
+    ct = _get_contact_or_404(db, c, contact_id)
+    if ct.is_active != active:
+        set_contact_active(db, ct, active)
+        action = audit.CONTACT_ACTIVATE if active else audit.CONTACT_DEACTIVATE
+        audit.record(db, request, action, actor=user, target=ct,
+                     before={"is_active": not active}, after={"is_active": active})
+        db.commit()
+    return RedirectResponse(f"/customers/{c.id}", status_code=303)

@@ -8,7 +8,7 @@ import re
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Customer
+from app.models import Customer, CustomerContact, JobTitle
 
 # 客戶代碼：英文大寫、數字、減號，2～20 字。例：C001、ACME-TW
 CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9-]{1,19}$")
@@ -88,3 +88,58 @@ def list_customers(db: Session, *, q: str = "", include_inactive: bool = True) -
     if not include_inactive:
         stmt = stmt.where(Customer.is_active.is_(True))
     return list(db.scalars(stmt.order_by(Customer.is_active.desc(), Customer.code)))
+
+
+# ---------- 聯絡人（1c-2）----------
+
+def _apply_contact_fields(
+    ct: CustomerContact, *, name: str, title: str, phone: str | None, email: str | None,
+) -> None:
+    name_clean = _clean(name, 100, "姓名")
+    if not name_clean:
+        raise CustomerError("姓名不能空白")
+    try:
+        title_enum = JobTitle(title)
+    except ValueError:
+        raise CustomerError("請選擇職位") from None
+    email_clean = _clean(email, 255, "email")
+    if email_clean is not None:
+        email_clean = email_clean.lower()
+        if "@" not in email_clean or email_clean.startswith("@") or email_clean.endswith("@"):
+            raise CustomerError("email 格式不正確")
+    ct.name = name_clean
+    ct.title = title_enum.value
+    ct.phone = _clean(phone, 50, "電話")
+    ct.email = email_clean
+
+
+def create_contact(
+    db: Session, customer: Customer, *, name: str, title: str,
+    phone: str | None = None, email: str | None = None,
+) -> CustomerContact:
+    ct = CustomerContact(customer_id=customer.id)
+    _apply_contact_fields(ct, name=name, title=title, phone=phone, email=email)
+    db.add(ct)
+    db.flush()
+    return ct
+
+
+def update_contact(
+    db: Session, ct: CustomerContact, *, name: str, title: str,
+    phone: str | None = None, email: str | None = None,
+) -> None:
+    """修改聯絡人。不能換到別的客戶底下（要換就停用舊的、在新客戶新增）。"""
+    _apply_contact_fields(ct, name=name, title=title, phone=phone, email=email)
+
+
+def set_contact_active(db: Session, ct: CustomerContact, active: bool) -> None:
+    """規則 R-07：離職改停用，不刪除。"""
+    ct.is_active = active
+
+
+def list_contacts(db: Session, customer: Customer, *, title: str = "") -> list[CustomerContact]:
+    """某個客戶的聯絡人：可依職位篩選；啟用中的排前面。不認得的職位就當作不篩選。"""
+    stmt = select(CustomerContact).where(CustomerContact.customer_id == customer.id)
+    if title in {t.value for t in JobTitle}:
+        stmt = stmt.where(CustomerContact.title == title)
+    return list(db.scalars(stmt.order_by(CustomerContact.is_active.desc(), CustomerContact.id)))

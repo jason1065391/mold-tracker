@@ -14,7 +14,7 @@ from sqlalchemy import (
     JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
@@ -151,3 +151,66 @@ class Customer(Base):
 
     def __repr__(self) -> str:
         return f"<Customer id={self.id} code={self.code}>"
+
+
+class JobTitle(enum.StrEnum):
+    """客戶聯絡人的職位（從清單選，不讓人自由打字，之後才能篩選，例如只找財務窗口寄請款）。"""
+
+    ENGINEER = "engineer"
+    SALES = "sales"
+    PURCHASING = "purchasing"
+    MANAGER = "manager"
+    FINANCE = "finance"
+    OTHER = "other"
+
+    @property
+    def label(self) -> str:
+        return _JOB_TITLE_LABELS[self]
+
+
+_JOB_TITLE_LABELS = {
+    JobTitle.ENGINEER: "工程師",
+    JobTitle.SALES: "業務",
+    JobTitle.PURCHASING: "採購",
+    JobTitle.MANAGER: "經理",
+    JobTitle.FINANCE: "財務",
+    JobTitle.OTHER: "其他",
+}
+
+
+class CustomerContact(Base):
+    """客戶聯絡人：一個客戶可以有很多個（≈ Eloquent 的 hasMany）。
+
+    規則 R-07：聯絡人離職時停用，不刪除（舊的往來紀錄才找得到人）。
+    """
+
+    __tablename__ = "customer_contacts"
+    __table_args__ = (
+        # 跟 users.role 一樣用字串＋檢查限制，加職位時只要改限制
+        CheckConstraint(
+            "title IN ('engineer', 'sales', 'purchasing', 'manager', 'finance', 'other')",
+            name="ck_customer_contacts_title",
+        ),
+        # 最常見的查法：某個客戶的所有聯絡人
+        Index("ix_customer_contacts_customer_id", "customer_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(String(20))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    email: Mapped[str | None] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    customer: Mapped[Customer] = relationship()
+
+    def __repr__(self) -> str:
+        # 不印姓名、電話：聯絡人是個人資料，不要跑進 log
+        return f"<CustomerContact id={self.id} customer_id={self.customer_id}>"

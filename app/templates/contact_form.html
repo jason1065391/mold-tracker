@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ '修改' if ct else '新增' }}聯絡人｜{{ c.code }}｜模具追蹤{% endblock %}
+{% block content %}
+<p><a href="/customers/{{ c.id }}" style="color:var(--accent);">← {{ c.code }} {{ c.name }}</a></p>
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px;">{{ '修改聯絡人' if ct else '新增聯絡人' }}</h1>
+  <p class="muted" style="margin-top:-8px;">客戶：{{ c.code }} {{ c.name }}</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/customers/{{ c.id }}/contacts{% if ct %}/{{ ct.id }}{% endif %}">
+    {{ csrf_input(request) }}
+    <div class="row">
+      <div><label for="name">姓名</label><input id="name" name="name" value="{{ form.name or '' }}" required maxlength="100" autofocus></div>
+      <div><label for="title">職位</label>
+        <select id="title" name="title" required>
+          <option value="">請選擇</option>
+          {% for t in titles %}<option value="{{ t.value }}" {% if form.title == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div><label for="phone">電話</label><input id="phone" name="phone" value="{{ form.phone or '' }}" maxlength="50"></div>
+      <div><label for="email">Email</label><input id="email" name="email" type="email" value="{{ form.email or '' }}" maxlength="255"></div>
+    </div>
+    <div style="display:flex;gap:12px;align-items:center;">
+      <button type="submit">{{ '儲存' if ct else '新增' }}</button>
+      <a href="/customers/{{ c.id }}" style="color:var(--muted);margin-top:16px;">取消</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

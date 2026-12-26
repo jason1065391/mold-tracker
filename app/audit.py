@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.logging_setup import request_id_var
 from app.db import Base
-from app.models import AuditLog, Customer, User
+from app.models import AuditLog, Customer, CustomerContact, User
 
 # ---- 動作代碼（集中在這裡，之後查詢、做報表才不會拼錯）----
 LOGIN_SUCCESS = "login.success"
@@ -30,6 +30,10 @@ CUSTOMER_CREATE = "customer.create"
 CUSTOMER_UPDATE = "customer.update"
 CUSTOMER_DEACTIVATE = "customer.deactivate"
 CUSTOMER_ACTIVATE = "customer.activate"
+CONTACT_CREATE = "contact.create"
+CONTACT_UPDATE = "contact.update"
+CONTACT_DEACTIVATE = "contact.deactivate"
+CONTACT_ACTIVATE = "contact.activate"
 
 ACTION_LABELS = {
     LOGIN_SUCCESS: "登入成功",
@@ -44,6 +48,10 @@ ACTION_LABELS = {
     CUSTOMER_UPDATE: "修改客戶",
     CUSTOMER_DEACTIVATE: "停用客戶",
     CUSTOMER_ACTIVATE: "啟用客戶",
+    CONTACT_CREATE: "新增聯絡人",
+    CONTACT_UPDATE: "修改聯絡人",
+    CONTACT_DEACTIVATE: "停用聯絡人",
+    CONTACT_ACTIVATE: "啟用聯絡人",
 }
 
 
@@ -57,6 +65,14 @@ def customer_snapshot(c: Customer) -> dict[str, Any]:
     return {
         "code": c.code, "name": c.name, "brand": c.brand,
         "phone": c.phone, "address": c.address, "is_active": c.is_active,
+    }
+
+
+def contact_snapshot(c: CustomerContact) -> dict[str, Any]:
+    """聯絡人寫進稽核紀錄的欄位（含 customer_id，才知道是哪個客戶的聯絡人）。"""
+    return {
+        "customer_id": c.customer_id, "name": c.name, "title": c.title,
+        "phone": c.phone, "email": c.email, "is_active": c.is_active,
     }
 
 

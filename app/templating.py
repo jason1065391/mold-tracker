@@ -13,14 +13,14 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from app.csrf import FORM_FIELD, get_token
-from app.models import Role
+from app.models import JobTitle, Role
 from app.permissions import Permission, has_permission
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 # 模板裡可以直接用（≈ Blade 的 @can）：
 #   {% if can(current_user.role, Permission.MANAGE_USERS) %} … {% endif %}
-templates.env.globals.update(can=has_permission, Permission=Permission, Role=Role)
+templates.env.globals.update(can=has_permission, Permission=Permission, Role=Role, JobTitle=JobTitle)
 
 
 def csrf_input(request: Request) -> Markup:
