@@ -37,6 +37,7 @@
     <nav>
       <span class="brand" style="margin-right:20px;">模具追蹤</span>
       <a href="/">首頁</a>
+      <a href="/projects">專案</a>
       <a href="/customers">客戶</a>
       {% if can(current_user.role, Permission.MANAGE_USERS) %}<a href="/admin/users">使用者管理</a><a href="/admin/audit-logs">稽核紀錄</a>{% endif %}
     </nav>

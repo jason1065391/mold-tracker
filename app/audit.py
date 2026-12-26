@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.logging_setup import request_id_var
 from app.db import Base
-from app.models import AuditLog, Customer, CustomerContact, User
+from app.models import PROJECT_DATE_FIELDS, AuditLog, Customer, CustomerContact, Project, User
 
 # ---- 動作代碼（集中在這裡，之後查詢、做報表才不會拼錯）----
 LOGIN_SUCCESS = "login.success"
@@ -34,6 +34,8 @@ CONTACT_CREATE = "contact.create"
 CONTACT_UPDATE = "contact.update"
 CONTACT_DEACTIVATE = "contact.deactivate"
 CONTACT_ACTIVATE = "contact.activate"
+PROJECT_CREATE = "project.create"
+PROJECT_UPDATE = "project.update"
 
 ACTION_LABELS = {
     LOGIN_SUCCESS: "登入成功",
@@ -52,6 +54,8 @@ ACTION_LABELS = {
     CONTACT_UPDATE: "修改聯繫人",
     CONTACT_DEACTIVATE: "停用聯繫人",
     CONTACT_ACTIVATE: "啟用聯繫人",
+    PROJECT_CREATE: "新增專案",
+    PROJECT_UPDATE: "修改專案",
 }
 
 
@@ -71,6 +75,20 @@ def contact_snapshot(c: CustomerContact) -> dict[str, Any]:
         "customer_id": c.customer_id, "name": c.name, "title": c.title,
         "phone": c.phone, "email": c.email, "address": c.address, "is_active": c.is_active,
     }
+
+
+def project_snapshot(p: Project) -> dict[str, Any]:
+    """專案寫進稽核紀錄的欄位。日期轉成文字（JSON 不能直接存 date）。"""
+    data: dict[str, Any] = {
+        "code": p.code, "name": p.name, "customer_id": p.customer_id, "contact_id": p.contact_id,
+        "pm_id": p.pm_id, "part_numbers": p.part_numbers, "molding": p.molding,
+        "material_1": p.material_1, "material_2": p.material_2,
+        "stage": p.stage, "status": p.status,
+    }
+    for field, _ in PROJECT_DATE_FIELDS:
+        value = getattr(p, field)
+        data[field] = value.isoformat() if value else None
+    return data
 
 
 def changed_only(before: dict[str, Any], after: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:

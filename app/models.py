@@ -6,12 +6,12 @@
 """
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, true,
+    JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, func, true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -214,3 +214,123 @@ class CustomerContact(Base):
     def __repr__(self) -> str:
         # 不印姓名、電話：聯繫人是個人資料，不要跑進 log
         return f"<CustomerContact id={self.id} customer_id={self.customer_id}>"
+
+
+class Stage(enum.StrEnum):
+    """專案階段（ARCHITECTURE.md 第 4 節）。順序就是正常流程，但可以跳、也可以退（1c-4）。"""
+
+    RFQ = "RFQ"  # 詢價
+    QUOTE = "QUOTE"  # 報價
+    DFM = "DFM"  # 可製造性分析
+    TOOLING = "TOOLING"  # 開模
+    T1 = "T1"  # 第一次試模
+    T2 = "T2"  # 第二次試模
+    MP = "MP"  # 量產
+
+    @property
+    def label(self) -> str:
+        return _STAGE_LABELS[self]
+
+
+_STAGE_LABELS = {
+    Stage.RFQ: "詢價", Stage.QUOTE: "報價", Stage.DFM: "DFM", Stage.TOOLING: "開模",
+    Stage.T1: "T1 試模", Stage.T2: "T2 試模", Stage.MP: "量產",
+}
+
+
+class Molding(enum.StrEnum):
+    """成型方式。"""
+
+    SINGLE = "single"  # 單料
+    DOUBLE = "double"  # 雙料（兩種材料，例如硬膠＋軟膠）
+
+    @property
+    def label(self) -> str:
+        return {Molding.SINGLE: "單料", Molding.DOUBLE: "雙料"}[self]
+
+
+class ProjectStatus(enum.StrEnum):
+    ACTIVE = "active"  # 進行中
+    CLOSED = "closed"  # 結案（1c-4）
+
+    @property
+    def label(self) -> str:
+        return {ProjectStatus.ACTIVE: "進行中", ProjectStatus.CLOSED: "結案"}[self]
+
+
+# 專案的預計日期，照流程先後排列：(欄位名稱, 畫面上的名稱)
+# 日期順序檢查、「下一個日期」都照這個順序（app/projects.py）
+PROJECT_DATE_FIELDS: list[tuple[str, str]] = [
+    ("inquiry_date", "詢價日"),
+    ("tooling_date", "確定開模日"),
+    ("t1_trial_date", "T1 試模日"),
+    ("t1_sample_date", "T1 樣品寄送日"),
+    ("t2_trial_date", "T2 試模日"),
+    ("t2_sample_date", "T2 樣品寄送日"),
+    ("mp_date", "預計量產日"),
+]
+
+
+class Project(Base):
+    """模具專案：追蹤的主體是「一套模具」，一套模具可以有多個料號。
+
+    - 專案編號由系統自動產生（P2026-001），產生後不會變（app/projects.py）
+    - 日期目前都是「預計」日期；1c-4 改階段時再加「實際」日期
+    """
+
+    __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('RFQ', 'QUOTE', 'DFM', 'TOOLING', 'T1', 'T2', 'MP')", name="ck_projects_stage",
+        ),
+        CheckConstraint("molding IN ('single', 'double')", name="ck_projects_molding"),
+        CheckConstraint("status IN ('active', 'closed')", name="ck_projects_status"),
+        # 列表常用的篩選條件
+        Index("ix_projects_customer_id", "customer_id"),
+        Index("ix_projects_pm_id", "pm_id"),
+        Index("ix_projects_stage", "stage"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 例：P2026-001。PowerShell 會從檔名「專案編號_料號_版本.pdf」讀這個編號
+    code: Mapped[str] = mapped_column(String(20), unique=True)  # 限制名稱 uq_projects_code（見 migration）
+    name: Mapped[str] = mapped_column(String(200))
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    # 這個專案的客戶窗口，可以不填；一定要是同一個客戶的聯繫人（app/projects.py 檢查）
+    contact_id: Mapped[int | None] = mapped_column(ForeignKey("customer_contacts.id"))
+    pm_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # 料號：一行一個（雙料號、左右件就是兩行）
+    part_numbers: Mapped[str | None] = mapped_column(Text)
+    molding: Mapped[str] = mapped_column(String(10), default="single", server_default="single")
+    # 預定使用的材料（例：PC、ABS）。單料只有材料 1；雙料才有材料 2。
+    # 必填（不同材料報價不同，可以先填暫定的），由 app/projects.py 檢查；資料庫允許空白是為了相容舊資料
+    # 試模時實際試了哪些料，記在試模單（之後的步驟）
+    material_1: Mapped[str | None] = mapped_column(String(100))
+    material_2: Mapped[str | None] = mapped_column(String(100))
+    stage: Mapped[str] = mapped_column(String(10), default="RFQ", server_default="RFQ")
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # 預計日期（台灣日期，不含時間）
+    inquiry_date: Mapped[date] = mapped_column(Date)
+    tooling_date: Mapped[date | None] = mapped_column(Date)
+    t1_trial_date: Mapped[date | None] = mapped_column(Date)
+    t1_sample_date: Mapped[date | None] = mapped_column(Date)
+    t2_trial_date: Mapped[date | None] = mapped_column(Date)
+    t2_sample_date: Mapped[date | None] = mapped_column(Date)
+    mp_date: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    customer: Mapped[Customer] = relationship()
+    contact: Mapped[CustomerContact | None] = relationship()
+    pm: Mapped[User] = relationship()
+
+    @property
+    def part_number_list(self) -> list[str]:
+        return [p for p in (self.part_numbers or "").splitlines() if p]
+
+    def __repr__(self) -> str:
+        return f"<Project id={self.id} code={self.code}>"

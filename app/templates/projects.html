@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}專案｜模具追蹤{% endblock %}
+{% block content %}
+{% set can_edit = can(current_user.role, Permission.EDIT_PROJECTS) %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+    <h1 style="margin:0;font-size:22px;">專案</h1>
+    {% if can_edit %}<a class="btn" href="/projects/new">＋ 新增專案</a>{% endif %}
+  </div>
+  <form method="get" action="/projects" class="row" style="align-items:end;margin-bottom:16px;">
+    <div><label for="q">搜尋編號、名稱、料號</label><input id="q" name="q" value="{{ q }}"></div>
+    <div><label for="stage">階段</label>
+      <select id="stage" name="stage"><option value="">全部</option>
+        {% for s in stages %}<option value="{{ s.value }}" {% if stage == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+      </select></div>
+    <div><label for="customer">客戶</label>
+      <select id="customer" name="customer"><option value="">全部</option>
+        {% for c in customers %}<option value="{{ c.id }}" {% if customer == c.id|string %}selected{% endif %}>{{ c.code }} {{ c.brand }}</option>{% endfor %}
+      </select></div>
+    <div><label for="molding">成型方式</label>
+      <select id="molding" name="molding"><option value="">全部</option>
+        {% for m in moldings %}<option value="{{ m.value }}" {% if molding == m.value %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+      </select></div>
+    <div><button type="submit" style="margin:0;">篩選</button></div>
+  </form>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>編號</th><th>名稱</th><th>客戶</th><th>PM</th><th>階段</th><th>下一個日期</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for p in projects %}
+      {% set m = milestones[p.id] %}
+      <tr>
+        <td style="white-space:nowrap;">{{ p.code }}</td>
+        <td>{{ p.name }}{% if p.molding == 'double' %} <span class="muted" style="font-size:12px;">雙料</span>{% endif %}</td>
+        <td>{{ p.customer.brand }}</td>
+        <td>{{ p.pm.name }}</td>
+        <td style="white-space:nowrap;">{{ Stage(p.stage).label }}</td>
+        <td style="white-space:nowrap;">{% if m %}{{ m[0] }} {{ m[1].strftime('%m/%d') }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td style="white-space:nowrap;">
+          <a href="/projects/{{ p.id }}" style="color:var(--accent);padding:4px 8px;">查看</a>
+          {% if can_edit %}<a href="/projects/{{ p.id }}/edit" style="color:var(--accent);padding:4px 8px;">修改</a>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">{% if q or stage or customer or molding %}沒有符合條件的專案{% else %}還沒有專案{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
