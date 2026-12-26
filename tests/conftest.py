@@ -14,6 +14,37 @@ from app.main import create_app
 TEST_SECRET = "test-secret-key-for-pytest-only-0123456789"
 
 
+class CsrfTestClient(TestClient):
+    """會自動在 POST 表單裡帶上 CSRF token 的測試用瀏覽器。
+
+    ≈ Laravel 測試時自動處理 @csrf。真的要測「沒帶 token 會被擋」時，
+    自己在 data 裡放 csrf_token（例如空字串），這裡就不會覆蓋。
+    """
+
+    def csrf_token(self) -> str | None:
+        import base64
+        import json
+
+        from itsdangerous import TimestampSigner
+
+        cookie = self.cookies.get("mold_session")
+        if not cookie:
+            return None
+        payload = TimestampSigner(TEST_SECRET).unsign(cookie.encode())
+        return json.loads(base64.b64decode(payload)).get("csrf")
+
+    def post(self, url, *args, data=None, **kwargs):
+        data = dict(data or {})
+        if "csrf_token" not in data:
+            token = self.csrf_token()
+            if token is None:
+                # 先打開一個有表單的頁面拿 token（沒登入是登入頁，登入了會被導到首頁）
+                super().get("/login")
+                token = self.csrf_token()
+            data["csrf_token"] = token or ""
+        return super().post(url, *args, data=data, **kwargs)
+
+
 @pytest.fixture
 def settings() -> Settings:
     # _env_file=None：不讀你本機的 .env，測試結果才不會因人而異
@@ -25,7 +56,7 @@ def settings() -> Settings:
 @pytest.fixture
 def client(settings):
     app = create_app(settings)
-    with TestClient(app) as c:  # with：會觸發啟動 / 關閉流程（lifespan）
+    with CsrfTestClient(app) as c:  # with：會觸發啟動 / 關閉流程（lifespan）
         yield c
 
 
@@ -58,5 +89,5 @@ def db(migrated_db_url):
 def app_client(migrated_db_url, db):
     """連到「已建好資料表」資料庫的網站，給登入等需要資料表的測試用。"""
     s = Settings(_env_file=None, database_url=migrated_db_url, log_level="WARNING", secret_key=TEST_SECRET)
-    with TestClient(create_app(s)) as c:
+    with CsrfTestClient(create_app(s)) as c:
         yield c

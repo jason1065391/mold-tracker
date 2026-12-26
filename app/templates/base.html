@@ -39,6 +39,7 @@
       {% if can(current_user.role, Permission.MANAGE_USERS) %}<a href="/admin/users">使用者管理</a><a href="/admin/audit-logs">稽核紀錄</a>{% endif %}
     </nav>
     <form method="post" action="/logout" style="display:flex;align-items:center;gap:8px;">
+      {{ csrf_input(request) }}
       <span class="muted">{{ current_user.name }}（{{ Role(current_user.role).label }}）</span>
       <button type="submit" class="link">登出</button>
     </form>

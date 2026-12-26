@@ -158,6 +158,7 @@ def test_self_deactivate_rejected_not_audited(admin_client, db):
 # ---- 稽核紀錄頁 ----
 
 def test_audit_page_for_admin(admin_client, db):
+    admin_client.post("/logout")  # 已登入時不能登入別的帳號（1b-5），先登出
     _login(admin_client, "nobody@example.com")  # 製造一筆登入失敗
     _login(admin_client, "admin@example.com")
     r = admin_client.get("/admin/audit-logs")
@@ -166,7 +167,9 @@ def test_audit_page_for_admin(admin_client, db):
 
 
 def test_audit_page_filter(admin_client, db):
+    admin_client.post("/logout")
     _login(admin_client, "nobody@example.com")
+    _login(admin_client, "admin@example.com")
     r = admin_client.get("/admin/audit-logs?action=login.success")
     assert "登入成功" in r.text
     assert "nobody@example.com" not in r.text

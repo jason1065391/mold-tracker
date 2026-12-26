@@ -31,8 +31,22 @@ def login_submit(
     email: str = Form(""),
     password: str = Form(""),
     next: str = Form("/"),
+    current: User | None = Depends(auth.get_current_user),
     db: Session = Depends(get_db),
 ):
+    if current is not None:
+        # 這個瀏覽器已經有人登入：不能直接換成別的帳號。
+        # 不然其他分頁會在不知情的情況下，用新帳號的身分送出表單
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {
+                "error": f"目前已登入 {current.email}，請先登出再登入其他帳號",
+                "current_user": current,
+                "next": "/",
+            },
+            status_code=409,
+        )
     result = auth.authenticate(db, email, password)
     user = result.user
     if user is None:

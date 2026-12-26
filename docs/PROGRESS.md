@@ -100,7 +100,7 @@ mold-tracker/
 
 ### 1b 使用者、登入、角色權限、稽核紀錄 ✅
 
-拆成 4 個小步驟：1b-1 users 表＋密碼＋建管理員指令 → 1b-2 登入登出 → 1b-3 角色權限 → 1b-4 稽核紀錄＋登入指標
+拆成 5 個小步驟：1b-1 users 表＋密碼＋建管理員指令 → 1b-2 登入登出 → 1b-3 角色權限 → 1b-4 稽核紀錄＋登入指標 → 1b-5 CSRF＋禁止已登入時換帳號（1b-4 驗收後使用者發現的問題）
 
 #### 1b-1 users 表、密碼雜湊、建立管理員指令 ✅
 
@@ -217,6 +217,35 @@ mold-tracker/
 **驗收**
 - ✅ 118 個測試通過；`alembic check` 一致；PostgreSQL 升級到 `7f5818dbaa28`
 - ✅ 瀏覽器（使用者實測）：稽核紀錄頁顯示登入失敗原因、啟用前後狀態、重設密碼；工程師用新密碼登入成功；`/metrics` 有登入次數
+
+#### 1b-5 CSRF token、已登入時不能換帳號 ✅
+
+**為什麼做**：同一個瀏覽器只有一份 cookie。分頁 A 是 admin、分頁 B 留著舊登入頁，有人在 B 用工程師登入，A 的表單就會用工程師的身分送出（反過來會用 admin 權限送出），稽核紀錄也記錯人。
+
+**做了什麼**
+- `app/csrf.py`：session 裡放隨機 token；全站依賴 `verify_csrf` 檢查所有非 GET 請求（≈ Laravel 的 `VerifyCsrfToken`）
+- 模板函式 `{{ csrf_input(request) }}`（≈ Blade `@csrf`），所有 POST 表單都加上
+- token 錯誤 → 403「頁面已過期，請重新整理」（`csrf_failed.html`）＋安全 log
+- `POST /login` 已登入時回 409「目前已登入 xxx，請先登出再登入其他帳號」，不寫登入紀錄
+- 測試用 `CsrfTestClient`（conftest）：自動帶 token，測試照舊好讀
+
+**設計決定**
+
+| 決定 | 原因 |
+|---|---|
+| token 存在 session、登入／登出時跟著換 | 舊分頁的表單自動作廢，不會用錯的身分送出 |
+| 比對用 `secrets.compare_digest` | 比對時間固定，不能從回應快慢猜 token |
+| 失敗回 403 不用 419 | 419 是 Laravel 自訂的，不是標準狀態碼 |
+| 已登入時連同一個帳號也不能重新登入 | 避免 session 被悄悄重置；要換人就先登出 |
+| 在 `SameSite=Lax` 之外再加 token | SameSite 只擋跨站，擋不住「同一個瀏覽器的舊分頁」 |
+
+**踩到的坑**
+- 加上 token 後，測試大約一半機率失敗（`SignatureExpired: Signature age -16 < 0`）。原因是 WSL 時鐘每幾秒往回跳約 16 秒：WSL 從 Windows 同步時間，WSL 內的 `systemd-timesyncd` 又另外校時，兩邊互搶。使用者執行 `sudo systemctl disable --now systemd-timesyncd` 後，40 秒內往回跳從 8 次變 0 次（復原：`enable --now`）
+- 舊測試在已登入狀態下又登入別的帳號，1b-5 後會被擋，改成先登出
+
+**驗收**
+- ✅ 134 個測試通過（新增 16 個），完整測試連跑 3 次穩定；把兩個保護分別拿掉時測試會失敗
+- ✅ 瀏覽器（使用者實測）：舊登入頁換帳號被擋、換帳號後舊分頁按「停用」顯示頁面已過期且沒有停用
 
 ---
 

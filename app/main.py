@@ -16,7 +16,7 @@ import uuid
 from urllib.parse import quote
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -28,6 +28,7 @@ from app.db import init_engine
 from app.logging_setup import request_id_var, setup_logging
 from app.metrics import HTTP_LATENCY, HTTP_REQUESTS
 from app.auth import LoginRequired, PermissionDenied
+from app.csrf import CsrfFailed, verify_csrf
 from app.routers import admin_audit, admin_users, auth, ops, pages
 from app.templating import templates
 
@@ -78,7 +79,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         logging.getLogger("app").info("app stopped")
 
-    app = FastAPI(title="模具開發進度追蹤", version=__version__, lifespan=lifespan)
+    # dependencies：全站每個路由都先檢查 CSRF（GET 會直接放行）
+    app = FastAPI(
+        title="模具開發進度追蹤", version=__version__, lifespan=lifespan,
+        dependencies=[Depends(verify_csrf)],
+    )
     app.state.settings = settings
 
     @app.middleware("http")
@@ -141,6 +146,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if exc.status_code == 404:
             return _not_found(request)
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(CsrfFailed)
+    async def _csrf_failed(request: Request, exc: CsrfFailed):
+        # ≈ Laravel 的 419 Page Expired。這裡用 403，419 不是標準的 HTTP 狀態碼
+        return templates.TemplateResponse(request, "csrf_failed.html", {}, status_code=403)
 
     @app.exception_handler(PermissionDenied)
     async def _permission_denied(request: Request, exc: PermissionDenied):

@@ -39,8 +39,8 @@ def test_admin_resets_password(admin_client, db):
 
 def test_reset_logs_out_target_everywhere(admin_client, db):
     eng = _make(db, "eng@example.com")
-    from fastapi.testclient import TestClient
-    eng_browser = TestClient(admin_client.app)  # 工程師自己的瀏覽器
+    from tests.conftest import CsrfTestClient
+    eng_browser = CsrfTestClient(admin_client.app)  # 工程師自己的瀏覽器
     _login(eng_browser, "eng@example.com", "old-pass-1")
     assert eng_browser.get("/", follow_redirects=False).status_code == 200
 

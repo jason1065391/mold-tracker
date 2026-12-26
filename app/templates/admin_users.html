@@ -18,6 +18,7 @@
           <details>
             <summary class="link" style="cursor:pointer;color:var(--accent);">重設密碼</summary>
             <form method="post" action="/admin/users/{{ u.id }}/password" style="display:flex;gap:6px;margin-top:6px;">
+              {{ csrf_input(request) }}
               <input name="new_password" type="password" autocomplete="new-password" placeholder="新密碼（至少 8 字）" aria-label="{{ u.email }} 的新密碼" required minlength="8" style="padding:6px;">
               <button type="submit" style="margin:0;padding:6px 10px;">確定</button>
             </form>
@@ -26,6 +27,7 @@
         <td>
           {% if u.id != current_user.id %}
           <form method="post" action="/admin/users/{{ u.id }}/active" style="margin:0;">
+            {{ csrf_input(request) }}
             <input type="hidden" name="active" value="{{ 'false' if u.is_active else 'true' }}">
             <button type="submit" class="link">{{ '停用' if u.is_active else '啟用' }}</button>
           </form>
@@ -40,6 +42,7 @@
 <div class="card">
   <h2 style="margin-top:0;font-size:18px;">新增使用者</h2>
   <form method="post" action="/admin/users">
+    {{ csrf_input(request) }}
     <div class="row">
       <div><label for="email">Email</label><input id="email" name="email" type="email" value="{{ form.email or '' }}" required></div>
       <div><label for="name">姓名</label><input id="name" name="name" value="{{ form.name or '' }}" required></div>
