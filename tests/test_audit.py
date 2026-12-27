@@ -163,7 +163,9 @@ def test_audit_page_for_admin(admin_client, db):
     _login(admin_client, "admin@example.com")
     r = admin_client.get("/admin/audit-logs")
     assert r.status_code == 200
-    assert "登入失敗" in r.text and "nobody@example.com" in r.text and "unknown_user" in r.text
+    assert "登入失敗" in r.text and "nobody@example.com" in r.text
+    assert "原因：帳號不存在" in r.text and "unknown_user" not in r.text  # 內容是中文，不是代碼
+    assert "Request ID" not in r.text  # 只存資料庫，畫面不顯示
 
 
 def test_audit_page_filter(admin_client, db):
@@ -191,3 +193,32 @@ def test_audit_logs_are_read_only(app_client):
     for route in app_client.app.routes:
         if getattr(route, "path", "").startswith("/admin/audit-logs"):
             assert route.methods <= {"GET", "HEAD"}
+
+
+def test_audit_page_readable_project_changes(admin_client, db):
+    """專案的新增、修改顯示成中文：欄位名稱、值都翻譯，修改只列有改的，舊 → 新。"""
+    from datetime import date
+    from app.models import AuditLog, Customer, Project
+    c = Customer(code="C001", brand="Alpha")
+    db.add(c)
+    db.flush()
+    p = Project(code="P2026-001", name="上蓋", customer_id=c.id, pm_id=admin_client.admin.id,
+                molding="single", stage="REQ", status="active", inquiry_date=date(2026, 12, 1))
+    db.add(p)
+    db.flush()
+    db.add(AuditLog(action="project.create", actor_id=admin_client.admin.id, target_type="project", target_id=p.id,
+                    after={"code": "P2026-001", "name": "上蓋", "customer_id": c.id, "molding": "single",
+                           "stage": "REQ", "notes": None, "items": ["PC / DEMO-1"]}))
+    db.add(AuditLog(action="project.update", actor_id=admin_client.admin.id, target_type="project", target_id=p.id,
+                    before={"stage": "REQ", "t1_trial_actual": None},
+                    after={"stage": "TRIAL", "t1_trial_actual": "2026-12-20"}))
+    db.add(AuditLog(action="project.update", target_type="project", target_id=p.id,  # 舊版階段代碼
+                    before={"stage": "RFQ"}, after={"stage": "T1"}))
+    db.commit()
+    html = admin_client.get("/admin/audit-logs").text
+    assert "專案 P2026-001" in html and "project #" not in html
+    assert "品牌：Alpha" in html and "成型方式：單料" in html and "材料／料號：PC / DEMO-1" in html
+    assert "備註：" not in html  # 沒填的欄位不列
+    assert "階段：需求確認 → 試模" in html and "實際T1 試模日：（空） → 2026-12-20" in html
+    assert "階段：詢價 → T1 試模" in html  # 舊紀錄也看得懂
+    assert '"stage"' not in html and "{&#34;" not in html  # 不再出現 JSON

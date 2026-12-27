@@ -1,4 +1,4 @@
-"""1c-3：模具專案（列表、查看、新增、修改）的測試。只用假資料。"""
+"""1c-3／1c-4：模具專案（列表、專案頁、新增、修改）的測試。只用假資料。"""
 
 from datetime import date
 
@@ -7,10 +7,10 @@ import pytest
 from app import audit
 from app.customers import create_contact, create_customer
 from app.deps import get_today
-from app.models import AuditLog, Project, Role
+from app.models import AuditLog, Molding, Project, Role
 from app.projects import (
-    ProjectError, ProjectInput, check_date_order, clean_part_numbers, create_project,
-    list_projects, next_milestone, next_project_code,
+    DATE_FIELDS, ProjectError, ProjectInput, check_date_order, clean_items, create_project,
+    list_projects, next_milestone, next_project_code, update_project,
 )
 from app.users import create_user
 
@@ -45,17 +45,20 @@ def base(db):
 
 
 def _input(base, **kw):
+    """服務層用的資料。日期可以直接寫成參數（inquiry_date=...），實際日期用 actuals={...}。"""
+    dates = {"inquiry_date": date(2026, 12, 1)}
+    dates.update({f: kw.pop(f) for f in DATE_FIELDS if f in kw})
     data = dict(name="手機殼上蓋", customer_id=base["customer"].id, contact_id=base["contact"].id,
-                pm_id=base["pm"].id, part_numbers="DEMO-1001", molding="single", inquiry_date=date(2026, 12, 1),
-                material_1="PC")
+                pm_id=base["pm"].id, molding="single", items=[("PC", "DEMO-1001")])
     data.update(kw)
-    return ProjectInput(**data)
+    return ProjectInput(dates=dates, **data)
 
 
-def _form(base, **kw):
+def _form(base, items=(("PC", "DEMO-1001"), ("TPE", "DEMO-1001")), **kw):
+    """頁面表單：材料＋料號是同名的多個欄位，一行一組。預設雙料兩行。"""
     data = {"name": "手機殼上蓋", "customer_id": str(base["customer"].id), "contact_id": str(base["contact"].id),
-            "pm_id": str(base["pm"].id), "part_numbers": "DEMO-1001\nDEMO-1002", "molding": "double",
-            "material_1": "PC", "material_2": "TPE",
+            "pm_id": str(base["pm"].id), "molding": "double",
+            "item_material": [m for m, _ in items], "item_part_number": [pn for _, pn in items],
             "inquiry_date": "2026-12-01", "t1_trial_date": "2027-01-15"}
     data.update(kw)
     return data
@@ -87,21 +90,35 @@ def test_code_goes_past_999(db, base):
 
 def test_code_uses_creation_year_not_inquiry_date(db, base):
     p = create_project(db, _input(base, inquiry_date=date(2027, 3, 1)), today=TODAY)
-    assert p.code == "P2026-001" and p.stage == "RFQ" and p.status == "active"
+    assert p.code == "P2026-001" and p.stage == "REQ" and p.status == "active"
 
 
 # ---------- 檢查 ----------
 
-def test_part_numbers_cleaned():
-    assert clean_part_numbers("  DEMO-1001 \n\nDEMO-1002\nDEMO-1001\n") == "DEMO-1001\nDEMO-1002"
-    assert clean_part_numbers("  \n ") is None
+def test_items_cleaned():
+    rows = [(" PC ", " DEMO-1001 "), ("", ""), ("PC", "DEMO-1001"), ("TPE", "DEMO-1001")]
+    assert clean_items(rows, Molding.DOUBLE) == [("PC", "DEMO-1001"), ("TPE", "DEMO-1001")]
 
 
-def test_part_numbers_limits():
-    with pytest.raises(ProjectError, match="最多 50"):
-        clean_part_numbers("X" * 51)
-    with pytest.raises(ProjectError, match="最多 20 個"):
-        clean_part_numbers("\n".join(f"P{i}" for i in range(21)))
+@pytest.mark.parametrize("rows,molding,msg", [
+    ([("", "")], Molding.SINGLE, "請填材料和料號"),
+    ([("PC", "")], Molding.SINGLE, "第 1 行要填料號"),
+    ([("PC", "DEMO-1"), ("", "DEMO-2")], Molding.SINGLE, "第 2 行要填材料"),
+    ([("PC", "DEMO-1")], Molding.DOUBLE, "雙料至少要 2 行"),
+    ([("X" * 101, "DEMO-1")], Molding.SINGLE, "材料最多 100"),
+    ([("PC", "X" * 51)], Molding.SINGLE, "料號最多 50"),
+    ([("PC", f"P{i}") for i in range(21)], Molding.SINGLE, "最多 20 行"),
+])
+def test_items_validation(rows, molding, msg):
+    with pytest.raises(ProjectError, match=msg):
+        clean_items(rows, molding)
+
+
+def test_left_right_parts_can_add_rows(db, base):
+    """左右件：單料也可以有 2 行（同材料、不同料號）。"""
+    p = create_project(db, _input(base, items=[("PC", "DEMO-L"), ("PC", "DEMO-R")]), today=TODAY)
+    assert [(i.position, i.material, i.part_number) for i in p.items] == [(0, "PC", "DEMO-L"), (1, "PC", "DEMO-R")]
+    assert p.part_number_list == ["DEMO-L", "DEMO-R"]
 
 
 def test_date_order():
@@ -109,7 +126,7 @@ def test_date_order():
     check_date_order({"t1_trial_date": date(2026, 2, 1), "t1_sample_date": date(2026, 2, 1)})  # 同一天可以
     with pytest.raises(ProjectError, match="T1 樣品寄送日.*不能早於T1 試模日"):
         check_date_order({"t1_trial_date": date(2026, 2, 10), "t1_sample_date": date(2026, 2, 1)})
-    with pytest.raises(ProjectError, match="預計量產日.*不能早於詢價日"):  # 中間沒填也會比
+    with pytest.raises(ProjectError, match="量產日.*不能早於詢價日"):  # 中間沒填也會比
         check_date_order({"inquiry_date": date(2026, 3, 1), "mp_date": date(2026, 1, 1)})
 
 
@@ -117,8 +134,8 @@ def test_date_order():
     ({"name": "  "}, "專案名稱"),
     ({"name": "x" * 201}, "專案名稱最多"),
     ({"inquiry_date": None}, "詢價日"),
-    ({"customer_id": None}, "請選擇客戶"),
-    ({"customer_id": 9999}, "請選擇客戶"),
+    ({"customer_id": None}, "請選擇品牌"),
+    ({"customer_id": 9999}, "請選擇品牌"),
     ({"pm_id": None}, "請選擇 PM"),
     ({"molding": "triple"}, "成型方式"),
 ])
@@ -132,7 +149,7 @@ def test_contact_must_belong_to_customer(db, base):
     db.flush()
     other_ct = create_contact(db, other, name="林小美", title="sales")
     db.flush()
-    with pytest.raises(ProjectError, match="不屬於這個客戶"):
+    with pytest.raises(ProjectError, match="不屬於這個品牌"):
         create_project(db, _input(base, contact_id=other_ct.id), today=TODAY)
 
 
@@ -161,31 +178,31 @@ def test_inactive_customer_or_contact_rejected_for_new(db, base):
         create_project(db, _input(base), today=TODAY)
     base["customer"].is_active = False
     db.flush()
-    with pytest.raises(ProjectError, match="客戶 Alpha 已停用"):
+    with pytest.raises(ProjectError, match="品牌 Alpha 已停用"):
         create_project(db, _input(base, contact_id=None), today=TODAY)
 
 
 def test_existing_project_keeps_deactivated_links(db, base):
     """客戶、聯繫人、PM 後來停用了，修改專案其他欄位時不會被擋。"""
-    from app.projects import update_project
     p = create_project(db, _input(base), today=TODAY)
     base["customer"].is_active = base["contact"].is_active = base["pm"].is_active = False
     db.flush()
-    update_project(db, p, _input(base, name="改名"))
+    update_project(db, p, _input(base, name="改名"), today=TODAY)
     assert p.name == "改名"
 
 
 # ---------- 查詢 ----------
 
 def test_list_filters_and_search(db, base):
-    a = create_project(db, _input(base, name="上蓋", part_numbers="DEMO-1001"), today=TODAY)
-    b = create_project(db, _input(base, name="下蓋", part_numbers="DEMO-2001", molding="double", material_2="TPE"), today=TODAY)
-    b.stage = "T1"
+    a = create_project(db, _input(base, name="上蓋"), today=TODAY)
+    b = create_project(db, _input(base, name="下蓋", molding="double",
+                                  items=[("PC", "DEMO-2001"), ("TPE", "DEMO-2001")]), today=TODAY)
+    b.stage = "TRIAL"
     db.flush()
     assert [p.id for p in list_projects(db)] == [b.id, a.id]  # 新的在前
     assert [p.id for p in list_projects(db, q="2001")] == [b.id]  # 搜料號
     assert [p.id for p in list_projects(db, q="p2026-001")] == [a.id]
-    assert [p.id for p in list_projects(db, stage="T1")] == [b.id]
+    assert [p.id for p in list_projects(db, stage="TRIAL")] == [b.id]
     assert [p.id for p in list_projects(db, molding="double")] == [b.id]
     assert list_projects(db, customer_id=9999) == []
     assert list_projects(db, q="%") == [] and list_projects(db, q="_") == []
@@ -207,17 +224,20 @@ def test_create_via_page(pm_client, db, base):
     assert r.status_code == 303
     p = db.query(Project).one()
     assert r.headers["location"] == f"/projects/{p.id}"
-    assert p.code == "P2026-001" and p.molding == "double" and p.part_number_list == ["DEMO-1001", "DEMO-1002"]
+    assert p.code == "P2026-001" and p.molding == "double"
+    assert [(i.material, i.part_number) for i in p.items] == [("PC", "DEMO-1001"), ("TPE", "DEMO-1001")]
     assert p.t1_trial_date == date(2027, 1, 15)
     log = db.query(AuditLog).filter_by(action=audit.PROJECT_CREATE).one()
     assert log.target_type == "project" and log.after["code"] == "P2026-001"
     assert log.after["t1_trial_date"] == "2027-01-15"
+    assert log.after["items"] == ["PC / DEMO-1001", "TPE / DEMO-1001"]
 
 
 def test_create_error_keeps_values(pm_client, db, base):
-    r = pm_client.post("/projects", data=_form(base, t1_sample_date="2027-01-01"))  # 早於 T1 試模
+    r = pm_client.post("/projects", data=_form(base, items=[("PC", "DEMO-1001"), ("TPE", "DEMO-1002")],
+                                               t1_sample_date="2027-01-01"))  # 早於 T1 試模
     assert r.status_code == 400 and "不能早於" in r.text
-    assert "手機殼上蓋" in r.text and "DEMO-1002" in r.text and 'value="2027-01-01"' in r.text
+    assert "手機殼上蓋" in r.text and 'value="DEMO-1002"' in r.text and 'value="2027-01-01"' in r.text
     assert db.query(Project).count() == 0
 
 
@@ -233,7 +253,7 @@ def test_tampered_contact_rejected(pm_client, db, base):
     other_ct = create_contact(db, other, name="林小美", title="sales")
     db.commit()
     r = pm_client.post("/projects", data=_form(base, contact_id=str(other_ct.id)))
-    assert r.status_code == 400 and "不屬於這個客戶" in r.text
+    assert r.status_code == 400 and "不屬於這個品牌" in r.text
 
 
 def test_list_page(pm_client, db, base):
@@ -241,15 +261,18 @@ def test_list_page(pm_client, db, base):
     html = pm_client.get("/projects").text
     assert "P2026-001" in html and "手機殼上蓋" in html and "Alpha" in html and "雙料" in html
     assert "T1 試模日 01/15" in html  # 下一個日期
-    assert ">查看<" in html and ">修改<" in html and 'href="/projects/new"' in html
+    assert ">開啟<" in html and ">修改<" not in html and 'href="/projects/new"' in html
 
 
-def test_detail_page_shows_contact_for_samples(pm_client, db, base):
+def test_project_page_shows_contact_without_phone_or_address(pm_client, db, base):
     pm_client.post("/projects", data=_form(base))
     p = db.query(Project).one()
     html = pm_client.get(f"/projects/{p.id}").text
-    assert "王小明" in html and "台中市測試路 1 號" in html and "02-0000-0001" in html
-    assert "DEMO-1001" in html and "DEMO-1002" in html and "2027-01-15" in html and "下一個" in html
+    assert "王小明" in html
+    # 使用者決定：電話、寄樣品地址不顯示在專案頁（到客戶的聯繫人頁找）
+    assert "台中市測試路 1 號" not in html and "02-0000-0001" not in html
+    assert 'value="DEMO-1001"' in html and 'value="TPE"' in html and 'value="2027-01-15"' in html and "下一個" in html
+    assert 'id="project_form"' in html  # 有權限的人打開就是表單
 
 
 def test_update_audits_changes_only(pm_client, db, base):
@@ -262,11 +285,12 @@ def test_update_audits_changes_only(pm_client, db, base):
 
 
 def test_update_cannot_change_code_or_stage(pm_client, db, base):
+    """編號、狀態不能從表單改；階段只跟著實際日期走，表單送 stage 也沒用。"""
     pm_client.post("/projects", data=_form(base))
     p = db.query(Project).one()
     pm_client.post(f"/projects/{p.id}", data=_form(base, code="HACK", stage="MP", status="closed"))
     db.refresh(p)
-    assert p.code == "P2026-001" and p.stage == "RFQ" and p.status == "active"
+    assert p.code == "P2026-001" and p.stage == "REQ" and p.status == "active"
 
 
 def test_update_error_rolls_back(pm_client, db, base):
@@ -280,7 +304,13 @@ def test_update_error_rolls_back(pm_client, db, base):
 
 def test_unknown_project_404(pm_client):
     assert pm_client.get("/projects/9999", headers=HTML).status_code == 404
-    assert pm_client.get("/projects/9999/edit", headers=HTML).status_code == 404
+
+
+def test_old_edit_url_redirects(pm_client, db, base):
+    pm_client.post("/projects", data=_form(base))
+    p = db.query(Project).one()
+    r = pm_client.get(f"/projects/{p.id}/edit", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/projects/{p.id}"
 
 
 def test_no_delete_route(pm_client, db, base):
@@ -301,12 +331,14 @@ def test_viewers_read_only(app_client, db, base, role):
     db.commit()
     _login_as(app_client, db, role)
     html = app_client.get("/projects").text
-    assert "P2026-001" in html and ">查看<" in html and ">修改<" not in html and "新增專案" not in html
+    assert "P2026-001" in html and ">查看<" in html and ">開啟<" not in html and "新增專案" not in html
     detail = app_client.get(f"/projects/{p.id}")
-    assert detail.status_code == 200 and "王小明" in detail.text and f'/projects/{p.id}/edit' not in detail.text
+    assert detail.status_code == 200 and "王小明" in detail.text and "DEMO-1001" in detail.text
+    assert "02-0000-0001" not in detail.text  # 唯讀畫面也不顯示電話
+    body = detail.text.split("← 專案列表")[1]  # 只看頁面本體（上方的登出按鈕也有 input）
+    assert 'id="project_form"' not in body and "<input" not in body and "<select" not in body
 
     assert app_client.get("/projects/new", headers=HTML).status_code == 403
-    assert app_client.get(f"/projects/{p.id}/edit", headers=HTML).status_code == 403
     assert app_client.post("/projects", data=_form(base)).status_code == 403
     assert app_client.post(f"/projects/{p.id}", data=_form(base, name="被改了")).status_code == 403
     db.refresh(p)
@@ -323,50 +355,39 @@ def test_code_collision_asks_to_retry(pm_client, db, base, monkeypatch):
     assert db.query(Project).count() == 1
 
 
-# ---------- 材料（單料一格、雙料兩格）----------
+# ---------- 材料＋料號、備註 ----------
 
-def test_single_molding_ignores_material_2(db, base):
-    p = create_project(db, _input(base, molding="single", material_1=" PC ", material_2="ABS"), today=TODAY)
-    assert p.material_1 == "PC" and p.material_2 is None
-
-
-def test_double_molding_keeps_both_materials(db, base):
-    p = create_project(db, _input(base, molding="double", material_1="PC", material_2="TPE"), today=TODAY)
-    assert (p.material_1, p.material_2) == ("PC", "TPE")
-
-
-def test_switch_to_single_clears_material_2(db, base):
-    from app.projects import update_project
-    p = create_project(db, _input(base, molding="double", material_1="PC", material_2="TPE"), today=TODAY)
-    update_project(db, p, _input(base, molding="single", material_1="PC", material_2="TPE"))
-    assert p.material_2 is None
-
-
-def test_material_too_long(db, base):
-    with pytest.raises(ProjectError, match="材料 1最多 100"):
-        create_project(db, _input(base, material_1="X" * 101), today=TODAY)
-
-
-def test_materials_on_pages(pm_client, db, base):
-    pm_client.post("/projects", data=_form(base, molding="double", material_1="PC", material_2="TPE"))
+def test_items_replaced_on_update_and_audited(pm_client, db, base):
+    pm_client.post("/projects", data=_form(base))
     p = db.query(Project).one()
-    assert "PC" in pm_client.get(f"/projects/{p.id}").text and "TPE" in pm_client.get(f"/projects/{p.id}").text
-    form = pm_client.get(f"/projects/{p.id}/edit").text
-    assert 'id="material_2_box"' in form and 'value="TPE"' in form
-    log = db.query(AuditLog).filter_by(action=audit.PROJECT_CREATE).one()
-    assert log.after["material_2"] == "TPE"
+    r = pm_client.post(f"/projects/{p.id}", data=_form(base, molding="single", items=[("ABS", "DEMO-9")],
+                                                      notes="客戶改材料"), follow_redirects=False)
+    assert r.status_code == 303
+    db.refresh(p)
+    assert [(i.material, i.part_number) for i in p.items] == [("ABS", "DEMO-9")]
+    log = db.query(AuditLog).filter_by(action=audit.PROJECT_UPDATE).one()
+    assert log.after["items"] == ["ABS / DEMO-9"] and log.after["notes"] == "客戶改材料"
 
 
-@pytest.mark.parametrize("kw,msg", [
-    ({"material_1": "  "}, "請填材料 1"),
-    ({"molding": "double", "material_2": ""}, "雙料要填材料 2"),
-])
-def test_materials_required(db, base, kw, msg):
-    with pytest.raises(ProjectError, match=msg):
-        create_project(db, _input(base, **kw), today=TODAY)
+def test_same_items_not_audited(pm_client, db, base):
+    pm_client.post("/projects", data=_form(base))
+    p = db.query(Project).one()
+    pm_client.post(f"/projects/{p.id}", data=_form(base))
+    assert db.query(AuditLog).filter_by(action=audit.PROJECT_UPDATE).count() == 0
 
 
-def test_material_required_on_page(pm_client, db, base):
-    r = pm_client.post("/projects", data=_form(base, material_2=""))
-    assert r.status_code == 400 and "雙料要填材料 2" in r.text
+def test_double_needs_two_rows_on_page(pm_client, db, base):
+    r = pm_client.post("/projects", data=_form(base, items=[("PC", "DEMO-1001")]))
+    assert r.status_code == 400 and "雙料至少要 2 行" in r.text
     assert db.query(Project).count() == 0
+
+
+def test_notes_too_long(db, base):
+    with pytest.raises(ProjectError, match="備註最多"):
+        create_project(db, _input(base, notes="x" * 2001), today=TODAY)
+
+
+def test_search_by_part_number_no_duplicates(db, base):
+    """雙料兩行同一個料號，搜尋時專案只出現一次。"""
+    create_project(db, _input(base, molding="double", items=[("PC", "DEMO-7"), ("TPE", "DEMO-7")]), today=TODAY)
+    assert len(list_projects(db, q="DEMO-7")) == 1

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}客戶｜模具追蹤{% endblock %}
+{% block title %}品牌｜模具追蹤{% endblock %}
 {% block content %}
 {% set can_edit = can(current_user.role, Permission.EDIT_CUSTOMERS) %}
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-    <h1 style="margin:0;font-size:22px;">客戶</h1>
-    {% if can_edit %}<a class="btn" href="/customers/new">＋ 新增客戶</a>{% endif %}
+    <h1 style="margin:0;font-size:22px;">品牌</h1>
+    {% if can_edit %}<a class="btn" href="/customers/new">＋ 新增品牌</a>{% endif %}
   </div>
   <form method="get" action="/customers" style="display:flex;gap:8px;align-items:end;max-width:460px;margin-bottom:16px;">
     <div style="flex:1;"><label for="q">搜尋代碼、品牌</label><input id="q" name="q" value="{{ q }}"></div>
@@ -33,7 +33,7 @@
         </td>
       </tr>
     {% else %}
-      <tr><td colspan="4" class="muted">{% if q %}找不到符合「{{ q }}」的客戶{% else %}還沒有客戶{% endif %}</td></tr>
+      <tr><td colspan="4" class="muted">{% if q %}找不到符合「{{ q }}」的品牌{% else %}還沒有品牌{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

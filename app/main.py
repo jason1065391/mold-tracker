@@ -36,6 +36,19 @@ logger = logging.getLogger("app.access")
 
 # 這些路徑每幾秒就被 K8s / Prometheus 呼叫一次，記成 DEBUG 避免洗版
 QUIET_PATHS = {"/healthz", "/readyz", "/metrics"}
+
+# 安全標頭（資安紀錄 S-18）
+SECURITY_HEADERS = {
+    # 不准別的網站把我們放進 iframe：擋「透明 iframe 騙你點結案」這種點擊劫持
+    # 兩個都寫：X-Frame-Options 給舊瀏覽器，frame-ancestors 是新標準
+    "X-Frame-Options": "DENY",
+    # 只設 frame-ancestors：頁面裡有自己寫的小段 <script>，限制 script 來源要另外改寫，之後再做
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    # 瀏覽器不要自己猜檔案類型（避免把文字當成程式執行）
+    "X-Content-Type-Options": "nosniff",
+    # 連到別的網站時，不帶我們的網址（網址裡可能有專案編號、搜尋字）
+    "Referrer-Policy": "same-origin",
+}
 # 外部傳進來的 request id 只接受安全的字元和長度，避免被塞奇怪的東西進 log
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -80,9 +93,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logging.getLogger("app").info("app stopped")
 
     # dependencies：全站每個路由都先檢查 CSRF（GET 會直接放行）
+    # 說明頁預設關掉（S-19）：網址設成 None，FastAPI 就不會建這三個頁面，打開會是 404
+    docs = settings.enable_docs
     app = FastAPI(
         title="模具開發進度追蹤", version=__version__, lifespan=lifespan,
         dependencies=[Depends(verify_csrf)],
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
     )
     app.state.settings = settings
 
@@ -99,6 +117,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response = await call_next(request)
             status = response.status_code
             response.headers["X-Request-ID"] = rid
+            # 安全標頭（S-18），每個回應都帶（≈ Laravel 在 middleware 加 header）
+            for name, value in SECURITY_HEADERS.items():
+                response.headers.setdefault(name, value)
             if response.headers.get("content-type", "").startswith("text/html"):
                 # 網頁一律不讓瀏覽器存：登出後按「上一頁」才不會看到舊畫面
                 # （公用電腦上，下一個人按上一頁就能看到前一個人的資料）

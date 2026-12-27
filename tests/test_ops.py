@@ -63,8 +63,10 @@ def test_bad_request_id_replaced(client):
     assert r.headers["X-Request-ID"] != "bad id; drop"
 
 
-def test_docs_uses_its_own_path_label(client):
+def test_docs_uses_its_own_path_label(settings):
     # /docs 是 Starlette 一般路由，以前會被記成 unmatched
-    client.get("/docs")
-    body = client.get("/metrics").text
+    # 說明頁預設關掉（S-19），這裡開起來測
+    with TestClient(create_app(settings.model_copy(update={"enable_docs": True}))) as c:
+        c.get("/docs")
+        body = c.get("/metrics").text
     assert 'path="/docs",status="200"' in body

@@ -2,6 +2,16 @@
 {% block content %}
 <div class="card">
   <h1 style="margin-top:0;font-size:22px;">歡迎，{{ current_user.name }}</h1>
-  <p class="muted">登入成功。首頁（今天到期、已逾期、各階段專案數）會在 1c～1d 加上。</p>
+  <h2 style="font-size:18px;margin-bottom:4px;">進行中的專案：{{ total }} 個</h2>
+  <p class="muted" style="margin-top:0;font-size:13px;">點數字可以看那個階段的專案。結案的不算。</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;">
+    {% for s in stages %}
+    <a href="/projects?stage={{ s.value }}" style="display:block;border:1px solid var(--line, #ddd);border-radius:8px;padding:10px 12px;text-decoration:none;color:inherit;">
+      <div class="muted" style="font-size:13px;">{{ s.label }}</div>
+      <div style="font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;{% if not counts[s.value] %}color:var(--muted);{% endif %}">{{ counts[s.value] }}</div>
+    </a>
+    {% endfor %}
+  </div>
+  <p class="muted" style="font-size:13px;margin-bottom:0;">今天到期、已逾期的任務會在 1d 加上。</p>
 </div>
 {% endblock %}

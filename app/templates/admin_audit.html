@@ -18,7 +18,7 @@
   <p class="muted" style="font-size:13px;">最新 {{ page_size }} 筆，時間為台灣時間。紀錄只能新增，不能修改或刪除。</p>
   <div style="overflow-x:auto;">
   <table>
-    <thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>對象</th><th>內容</th><th>IP</th><th>Request ID</th></tr></thead>
+    <thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>對象</th><th>內容</th><th>IP</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
@@ -26,15 +26,13 @@
         <td>{{ r.actor }}</td>
         <td style="white-space:nowrap;">{{ r.action }}</td>
         <td style="white-space:nowrap;">{{ r.target }}</td>
-        <td style="font-size:12px;">
-          {% if r.before %}<div class="muted">前：{{ r.before }}</div>{% endif %}
-          {% if r.after %}<div>後：{{ r.after }}</div>{% endif %}
+        <td style="font-size:13px;">
+          {% for line in r.lines %}<div>{{ line }}</div>{% else %}<span class="muted">—</span>{% endfor %}
         </td>
         <td>{{ r.ip }}</td>
-        <td style="font-size:12px;font-family:monospace;">{{ r.request_id[:12] }}</td>
       </tr>
     {% else %}
-      <tr><td colspan="7" class="muted">還沒有紀錄</td></tr>
+      <tr><td colspan="6" class="muted">還沒有紀錄</td></tr>
     {% endfor %}
     </tbody>
   </table>

@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{# 專案頁：新增和查看＋修改共用（1c-4 改版，使用者決定「打開就是可以改的表單」）
+   editable：有編輯權限且（新增 或 沒結案）→ 輸入框；否則只顯示文字 #}
+{% block title %}{{ (p.code ~ ' ' ~ p.name) if p else '新增專案' }}｜模具追蹤{% endblock %}
+{% block content %}
+<style>
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:4px 24px; }
+  .kv .k { display:block; margin:12px 0 4px; font-size:14px; color:var(--muted); }
+  .kv .v { min-height:24px; }
+  .sub { font-size:13px; color:var(--muted); margin-top:4px; }
+  .sec { font-size:16px; margin:24px 0 4px; }
+  .grid-table td, .grid-table th { vertical-align:middle; }
+  .grid-table input { margin:0; }
+  .stage-badge { display:inline-block; padding:2px 10px; border-radius:999px; background:var(--accent); color:#fff; font-size:14px; }
+  textarea.notes { width:100%; padding:10px; border:1px solid var(--line); border-radius:6px; font-size:15px; font-family:inherit; }
+</style>
+
+<p><a href="/projects" style="color:var(--accent);">← 專案列表</a></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if p and p.is_closed %}
+<p class="notice" role="status">這個專案已結案{% if p.closed_reason %}（原因：{{ p.closed_reason }}）{% endif %}，只能看不能改。</p>
+{% endif %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <h1 style="margin:0;font-size:22px;">{% if p %}{{ p.code }}　{{ p.name }}{% else %}新增專案{% endif %}</h1>
+    {% if p %}<div><span class="stage-badge">{{ Stage(p.stage).label }}</span> <span class="muted">（{{ ProjectStatus(p.status).label }}）</span></div>{% endif %}
+  </div>
+  {% if not p %}<p class="muted" style="margin:8px 0 0;">專案編號會自動產生；階段會依實際日期自動判斷，新專案是「詢價」。</p>{% endif %}
+
+  {% if editable %}
+  <form method="post" action="/projects{% if p %}/{{ p.id }}{% endif %}" id="project_form">
+    {{ csrf_input(request) }}
+  {% endif %}
+
+  {# ---------- 基本資料：兩欄排 ---------- #}
+  <div class="kv">
+    <div>
+      <label class="k" for="name">專案名稱</label>
+      <div class="v">{% if editable %}<input id="name" name="name" value="{{ form.name or '' }}" required maxlength="200" {% if not p %}autofocus{% endif %}>{% else %}{{ p.name }}{% endif %}</div>
+    </div>
+    <div>
+      <label class="k" for="customer_id">品牌</label>
+      <div class="v">
+        {% if editable %}
+        <select id="customer_id" name="customer_id" required>
+          <option value="">請選擇</option>
+          {% for c in customers %}<option value="{{ c.id }}" {% if form.customer_id == c.id|string %}selected{% endif %}>{{ c.code }} {{ c.brand }}{% if not c.is_active %}（已停用）{% endif %}</option>{% endfor %}
+        </select>
+        {% else %}{{ p.customer.code }} {{ p.customer.brand }}{% endif %}
+      </div>
+    </div>
+    <div>
+      <label class="k" for="contact_id">聯繫人</label>
+      <div class="v">
+        {% if editable %}
+        <select id="contact_id" name="contact_id">
+          <option value="">不指定</option>
+          {% for ct in contacts %}<option value="{{ ct.id }}" data-customer="{{ ct.customer_id }}" {% if form.contact_id == ct.id|string %}selected{% endif %}>{{ ct.name }}（{{ JobTitle(ct.title).label }}）{% if not ct.is_active %}（已停用）{% endif %}</option>{% endfor %}
+        </select>
+        {# 使用者決定：電話、寄樣品地址不顯示在專案頁，要寄樣品到品牌的聯繫人頁找 #}
+        {% elif p.contact %}
+          {{ p.contact.name }}（{{ JobTitle(p.contact.title).label }}）{% if not p.contact.is_active %} <span class="tag-off">已停用</span>{% endif %}
+        {% else %}<span class="muted">未指定</span>{% endif %}
+      </div>
+    </div>
+    <div>
+      <label class="k" for="pm_id">PM</label>
+      <div class="v">
+        {% if editable %}
+        <select id="pm_id" name="pm_id" required>
+          <option value="">請選擇</option>
+          {% for u in pms %}<option value="{{ u.id }}" {% if form.pm_id == u.id|string %}selected{% endif %}>{{ u.name }}（{{ Role(u.role).label }}）</option>{% endfor %}
+        </select>
+        {% else %}{{ p.pm.name }}{% endif %}
+      </div>
+    </div>
+    <div>
+      <label class="k" for="molding">成型方式</label>
+      <div class="v">
+        {% if editable %}
+        <select id="molding" name="molding" required>
+          {% for m in moldings %}<option value="{{ m.value }}" {% if form.molding == m.value %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+        </select>
+        {% else %}{{ Molding(p.molding).label }}{% endif %}
+      </div>
+    </div>
+    {% if p %}
+    <div>
+      <span class="k">階段</span>
+      <div class="v">{{ Stage(p.stage).label }} <span class="sub">（依最後填的實際日期自動判斷）</span></div>
+    </div>
+    {% endif %}
+  </div>
+
+  {# ---------- 材料＋料號：一行一組 ---------- #}
+  <h2 class="sec">材料＋料號</h2>
+  {% if editable %}<p class="sub" style="margin-top:0;">單料 1 行、雙料 2 行（兩種材料各一行）；左右件可以按「＋ 加一行」。材料不確定可以先填暫定的。</p>{% endif %}
+  <div style="overflow-x:auto;">
+  <table class="grid-table">
+    <thead><tr><th style="width:40px;">#</th><th>材料</th><th>料號</th>{% if editable %}<th style="width:60px;"></th>{% endif %}</tr></thead>
+    <tbody id="items">
+    {# 可以改、但還沒有任何一行時，先給一行空白的 #}
+    {% set rows = form["items"] or ([("", "")] if editable else []) %}
+    {% for material, part in rows %}
+      <tr>
+        <td class="muted row-no">{{ loop.index }}</td>
+        {% if editable %}
+        <td><input name="item_material" value="{{ material }}" maxlength="100" placeholder="例：PC" aria-label="材料"></td>
+        <td><input name="item_part_number" value="{{ part }}" maxlength="50" placeholder="例：DEMO-1001" aria-label="料號"></td>
+        <td><button type="button" class="link" data-remove title="刪除這一行">✕</button></td>
+        {% else %}
+        <td>{{ material }}</td><td>{{ part }}</td>
+        {% endif %}
+      </tr>
+    {% else %}
+      <tr><td colspan="3" class="muted">—</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if editable %}
+  <button type="button" class="link" id="add_item" style="margin-top:4px;">＋ 加一行</button>
+  <template id="item_row">
+    <tr>
+      <td class="muted row-no"></td>
+      <td><input name="item_material" maxlength="100" placeholder="例：PC" aria-label="材料"></td>
+      <td><input name="item_part_number" maxlength="50" placeholder="例：DEMO-1001" aria-label="料號"></td>
+      <td><button type="button" class="link" data-remove title="刪除這一行">✕</button></td>
+    </tr>
+  </template>
+  {% endif %}
+
+  {# ---------- 時程：預計＋實際 ---------- #}
+  <h2 class="sec">時程</h2>
+  {% if editable and p %}<p class="sub" style="margin-top:0;">實際日期事情發生後再填，不能填未來的日期；填了會自動更新階段。</p>{% endif %}
+  <div style="overflow-x:auto;">
+  <table class="grid-table">
+    <thead><tr><th>日期</th><th>預計</th>{% if p %}<th>實際</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for field, label in date_fields %}
+      {% set actual = actual_of.get(field) %}
+      <tr>
+        <th style="width:170px;">{{ label }}{% if field == 'inquiry_date' and editable %}<span class="muted" style="font-weight:normal;">（必填）</span>{% endif %}
+          {% if milestone and milestone[0] == label %}<span class="notice" style="padding:1px 8px;font-size:12px;font-weight:normal;margin-left:4px;">下一個</span>{% endif %}</th>
+        <td style="white-space:nowrap;">
+          {% if editable %}
+            <input type="date" name="{{ field }}" value="{{ form[field] or '' }}" aria-label="預計{{ label }}" {% if field == 'inquiry_date' %}required{% endif %}>
+          {% elif p[field] %}{{ p[field].isoformat() }}
+          {% else %}<span class="muted">未排定</span>{% endif %}
+        </td>
+        {% if p %}
+        <td style="white-space:nowrap;">
+          {% if not actual %}<span class="muted">—</span>
+          {% elif editable %}<input type="date" name="{{ actual }}" value="{{ form[actual] or '' }}" max="{{ today.isoformat() }}" aria-label="實際{{ label }}">
+          {% elif p[actual] %}{{ p[actual].isoformat() }}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  {# ---------- 備註 ---------- #}
+  <h2 class="sec"><label for="notes" style="all:unset;">備註</label></h2>
+  {% if editable %}
+  <textarea id="notes" name="notes" class="notes" rows="3" maxlength="2000" placeholder="例：品牌要求不試模，直接量產">{{ form.notes or '' }}</textarea>
+  {% else %}
+  <div style="white-space:pre-wrap;">{{ p.notes or '' }}{% if not p.notes %}<span class="muted">—</span>{% endif %}</div>
+  {% endif %}
+
+  {% if editable %}
+    <div style="display:flex;gap:12px;align-items:center;">
+      <button type="submit">{{ '儲存' if p else '新增' }}</button>
+      {% if not p %}<a href="/projects" style="color:var(--muted);margin-top:16px;">取消</a>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+</div>
+
+{# ---------- 結案／重新開啟 ---------- #}
+{% if p and can_edit %}
+<div class="card" style="margin-top:20px;">
+  {% if p.is_closed %}
+  <h2 style="margin-top:0;font-size:18px;">重新開啟</h2>
+  <form method="post" action="/projects/{{ p.id }}/reopen" style="margin:0;">
+    {{ csrf_input(request) }}
+    <button type="submit" style="margin:0;">重新開啟專案</button>
+  </form>
+  {% else %}
+  <h2 style="margin-top:0;font-size:18px;">結案</h2>
+  <form method="post" action="/projects/{{ p.id }}/close" class="row" style="align-items:end;" onsubmit="return confirm('確定要結案嗎？結案後只能看不能改。');">
+    {{ csrf_input(request) }}
+    <div style="grid-column:span 2;"><label for="close_reason">結案原因（選填）</label><input id="close_reason" name="reason" maxlength="200" placeholder="例：量產移交、品牌取消"></div>
+    <div><button type="submit" style="margin:0;">結案</button></div>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if editable %}
+<script>
+  (function () {
+    // 聯繫人選單只顯示「目前選的品牌」底下的人。只是方便，伺服器也會再檢查一次。
+    var customer = document.getElementById("customer_id");
+    var contact = document.getElementById("contact_id");
+    function filter() {
+      Array.prototype.forEach.call(contact.options, function (opt) {
+        if (!opt.value) return;
+        var show = opt.dataset.customer === customer.value;
+        opt.hidden = !show;
+        opt.disabled = !show;
+        if (!show && opt.selected) contact.value = "";
+      });
+    }
+    customer.addEventListener("change", filter);
+    filter();
+
+    // 材料＋料號：加一行、刪一行；選雙料時至少 2 行
+    var tbody = document.getElementById("items");
+    var tpl = document.getElementById("item_row");
+    var molding = document.getElementById("molding");
+    function renumber() {
+      Array.prototype.forEach.call(tbody.querySelectorAll(".row-no"), function (td, i) { td.textContent = i + 1; });
+    }
+    function addRow() {
+      tbody.appendChild(tpl.content.cloneNode(true));
+      renumber();
+    }
+    function minRows() { return molding.value === "double" ? 2 : 1; }
+    document.getElementById("add_item").addEventListener("click", function () {
+      addRow();
+      tbody.lastElementChild.querySelector("input").focus();
+    });
+    tbody.addEventListener("click", function (e) {
+      if (!e.target.matches("[data-remove]")) return;
+      var row = e.target.closest("tr");
+      if (tbody.rows.length > minRows()) {
+        row.remove();
+        renumber();
+      } else {
+        row.querySelectorAll("input").forEach(function (i) { i.value = ""; });  // 最少的行數不刪，只清空
+      }
+    });
+    molding.addEventListener("change", function () {
+      while (tbody.rows.length < minRows()) addRow();
+    });
+    while (tbody.rows.length < minRows()) addRow();
+  })();
+</script>
+{% endif %}
+{% endblock %}

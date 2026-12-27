@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.logging_setup import request_id_var
 from app.db import Base
-from app.models import PROJECT_DATE_FIELDS, AuditLog, Customer, CustomerContact, Project, User
+from app.models import PROJECT_ACTUAL_FIELDS, PROJECT_DATE_FIELDS, AuditLog, Customer, CustomerContact, Project, User
 
 # ---- 動作代碼（集中在這裡，之後查詢、做報表才不會拼錯）----
 LOGIN_SUCCESS = "login.success"
@@ -37,6 +37,13 @@ CONTACT_DEACTIVATE = "contact.deactivate"
 CONTACT_ACTIVATE = "contact.activate"
 PROJECT_CREATE = "project.create"
 PROJECT_UPDATE = "project.update"
+# 下面三個是 1c-4 改版前的動作（手動改階段、另外填實際日期），現在不會再產生，
+# 留著是為了舊的稽核紀錄還能顯示中文名稱。現在階段改變會記在「修改專案」裡（stage 欄位）
+PROJECT_STAGE = "project.stage"
+PROJECT_STAGE_CORRECT = "project.stage_correct"
+PROJECT_ACTUAL = "project.actual_dates"
+PROJECT_CLOSE = "project.close"
+PROJECT_REOPEN = "project.reopen"
 
 ACTION_LABELS = {
     LOGIN_SUCCESS: "登入成功",
@@ -48,16 +55,21 @@ ACTION_LABELS = {
     SESSION_TIMEOUT: "逾時登出",
     USER_PASSWORD_RESET: "重設密碼",
     USER_UPDATE: "修改使用者",
-    CUSTOMER_CREATE: "新增客戶",
-    CUSTOMER_UPDATE: "修改客戶",
-    CUSTOMER_DEACTIVATE: "停用客戶",
-    CUSTOMER_ACTIVATE: "啟用客戶",
+    CUSTOMER_CREATE: "新增品牌",
+    CUSTOMER_UPDATE: "修改品牌",
+    CUSTOMER_DEACTIVATE: "停用品牌",
+    CUSTOMER_ACTIVATE: "啟用品牌",
     CONTACT_CREATE: "新增聯繫人",
     CONTACT_UPDATE: "修改聯繫人",
     CONTACT_DEACTIVATE: "停用聯繫人",
     CONTACT_ACTIVATE: "啟用聯繫人",
     PROJECT_CREATE: "新增專案",
     PROJECT_UPDATE: "修改專案",
+    PROJECT_STAGE: "改階段",
+    PROJECT_STAGE_CORRECT: "更正階段",
+    PROJECT_ACTUAL: "填實際日期",
+    PROJECT_CLOSE: "結案",
+    PROJECT_REOPEN: "重新開啟專案",
 }
 
 
@@ -83,13 +95,17 @@ def project_snapshot(p: Project) -> dict[str, Any]:
     """專案寫進稽核紀錄的欄位。日期轉成文字（JSON 不能直接存 date）。"""
     data: dict[str, Any] = {
         "code": p.code, "name": p.name, "customer_id": p.customer_id, "contact_id": p.contact_id,
-        "pm_id": p.pm_id, "part_numbers": p.part_numbers, "molding": p.molding,
-        "material_1": p.material_1, "material_2": p.material_2,
+        "pm_id": p.pm_id, "molding": p.molding,
+        # 材料＋料號：一行一組，寫成「PC / DEMO-1001」好讀
+        "items": [f"{i.material} / {i.part_number}" for i in p.items],
+        "notes": p.notes,
         "stage": p.stage, "status": p.status,
     }
-    for field, _ in PROJECT_DATE_FIELDS:
+    fields = [f for f, _ in PROJECT_DATE_FIELDS] + [a for _, a, _ in PROJECT_ACTUAL_FIELDS]
+    for field in fields:
         value = getattr(p, field)
         data[field] = value.isoformat() if value else None
+    data["closed_reason"] = p.closed_reason
     return data
 
 

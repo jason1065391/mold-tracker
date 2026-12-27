@@ -50,9 +50,9 @@ def _clean_brand(db: Session, brand: str, *, exclude_id: int | None = None) -> s
 def create_customer(db: Session, *, code: str, brand: str) -> Customer:
     code = normalize_code(code)
     if not CODE_PATTERN.match(code):
-        raise CustomerError("客戶代碼只能用英文、數字、減號，2～20 個字（例：C001）")
+        raise CustomerError("品牌代碼只能用英文、數字、減號，2～20 個字（例：C001）")
     if get_customer_by_code(db, code) is not None:
-        raise CustomerError(f"客戶代碼 {code} 已經有人用了")
+        raise CustomerError(f"品牌代碼 {code} 已經有人用了")
     c = Customer(code=code, brand=_clean_brand(db, brand))
     db.add(c)
     db.flush()  # 拿到 id，還沒 commit

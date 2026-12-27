@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # 最長登入多久就要重新登入（小時），不管有沒有在用；12 小時＝一個工作天含加班
     session_absolute_hours: int = 12
 
+    # API 說明頁（/docs、/redoc、/openapi.json）：預設關，開發時想看再設 true（資安紀錄 S-19）
+    # 為什麼預設關：忘記設定時要是「安全的那一邊」，正式環境才不會不小心公開
+    enable_docs: bool = False
+
     app_timezone: str = "Asia/Taipei"
     log_level: str = "INFO"
 

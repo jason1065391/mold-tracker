@@ -4,7 +4,7 @@
 <p><a href="/customers/{{ c.id }}/contacts" style="color:var(--accent);">← {{ c.code }} {{ c.brand }} 聯繫人</a></p>
 <div class="card">
   <h1 style="margin-top:0;font-size:22px;">{{ '修改聯繫人' if ct else '新增聯繫人' }}</h1>
-  <p class="muted" style="margin-top:-8px;">客戶：{{ c.code }} {{ c.brand }}</p>
+  <p class="muted" style="margin-top:-8px;">品牌：{{ c.code }} {{ c.brand }}</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/customers/{{ c.id }}/contacts{% if ct %}/{{ ct.id }}{% endif %}">
     {{ csrf_input(request) }}

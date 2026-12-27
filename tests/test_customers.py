@@ -133,7 +133,7 @@ def test_create_error_keeps_form_values(pm_client, db):
     _make(db, code="C001")
     r = pm_client.post("/customers", data={"code": "C001", "brand": "Delta"})
     assert r.status_code == 400
-    assert "已經有人用了" in r.text and "Delta" in r.text and "新增客戶" in r.text
+    assert "已經有人用了" in r.text and "Delta" in r.text and "新增品牌" in r.text
     assert db.query(AuditLog).filter_by(action=audit.CUSTOMER_CREATE).count() == 0
 
 
@@ -227,7 +227,7 @@ def test_no_delete_route(pm_client, db):
 def test_editors_can_open_forms(app_client, db, role):
     _login_as(app_client, db, role)
     c = _make(db)
-    assert "＋ 新增客戶" in app_client.get("/customers").text
+    assert "＋ 新增品牌" in app_client.get("/customers").text
     assert app_client.get(f"/customers/{c.id}").status_code == 200
 
 
@@ -237,7 +237,7 @@ def test_viewers_can_read_but_not_edit(app_client, db, role):
     c = _make(db)
     html = app_client.get("/customers").text
     assert "C001" in html and "Alpha" in html
-    assert "新增客戶" not in html and ">修改<" not in html and ">停用<" not in html
+    assert "新增品牌" not in html and ">修改<" not in html and ">停用<" not in html
     assert ">聯繫人<" in html  # 聯繫人按鈕大家都看得到
 
     assert app_client.get("/customers/new", headers=HTML).status_code == 403

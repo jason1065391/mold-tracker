@@ -2,11 +2,11 @@
 {% block title %}{{ c.brand }} 聯繫人｜模具追蹤{% endblock %}
 {% block content %}
 {% set can_edit = can(current_user.role, Permission.EDIT_CUSTOMERS) %}
-<p><a href="/customers" style="color:var(--accent);">← 客戶列表</a></p>
+<p><a href="/customers" style="color:var(--accent);">← 品牌列表</a></p>
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
     <h1 style="margin:0;font-size:22px;">{{ c.code }}　{{ c.brand }}　聯繫人
-      {% if not c.is_active %}<span class="tag-off" style="font-size:14px;">（客戶已停用）</span>{% endif %}</h1>
+      {% if not c.is_active %}<span class="tag-off" style="font-size:14px;">（品牌已停用）</span>{% endif %}</h1>
     {% if can_edit %}<a class="btn" href="/customers/{{ c.id }}/contacts/new">＋ 新增聯繫人</a>{% endif %}
   </div>
   <form method="get" action="/customers/{{ c.id }}/contacts" style="display:flex;gap:8px;align-items:end;max-width:320px;margin-bottom:12px;">
